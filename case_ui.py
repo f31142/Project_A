@@ -20,6 +20,9 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from auth_ui import require_permission
+from permissions import REGISTER
+
 from case_list import (
     ALL_STATUSES,
     SOURCE_DEMO,
@@ -211,6 +214,10 @@ def render_register_form(cases, lang=LANG_KO):
     if not submitted:
         return
 
+    user = require_permission(REGISTER)
+    if user is None:
+        return
+
     new_case_id, errors = validate_registration(case_id_input, cases, dicom_files)
     if errors:
         for error in errors:
@@ -230,6 +237,7 @@ def render_register_form(cases, lang=LANG_KO):
                 new_case_id,
                 exam_type,
                 dicom_files,
+                created_by=user.uid,
                 inspect_series=inspect_ct_series,
             )
     except CaseAlreadyExistsError as error:
