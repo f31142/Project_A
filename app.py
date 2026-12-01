@@ -36,6 +36,9 @@ from i18n import (
 )
 from roi_analysis import build_measurement_summary, normalize_roi_bounds, summarize_roi
 
+import auth_ui
+from permissions import REGISTER, REVIEW, can
+
 APP_DIR = Path(__file__).resolve().parent
 MOCK_CT_DIR = APP_DIR / "assets" / "mock_ct"
 CT_PREVIEW_TILE_SIZE = 256
@@ -137,6 +140,8 @@ def _sync_language():
 
 st.set_page_config(page_title=t("app_title", current_lang()), layout="wide")
 st.html("<style>" + (APP_DIR / "assets" / "app.css").read_text(encoding="utf-8") + "</style>")
+current_user = auth_ui.require_login()
+
 ct_viewport_component = st.components.v2.component(
     "ct_viewport",
     html=(
@@ -262,6 +267,8 @@ def select_roi_by_drag(source, key, *, saved_bounds=None):
 
 
 def reset_slice_roi(roi_key):
+    if auth_ui.require_permission(REVIEW) is None:
+        return
     st.session_state.setdefault("roi_by_slice", {}).pop(roi_key, None)
     st.session_state.pop(f"roi_x_{roi_key}", None)
     st.session_state.pop(f"roi_y_{roi_key}", None)
@@ -299,6 +306,8 @@ roi_by_slice = st.session_state.setdefault("roi_by_slice", {})
 
 
 def set_review_status(case_id, status):
+    if auth_ui.require_permission(REVIEW) is None:
+        return
     st.session_state["review_statuses"][case_id] = status
 
 
@@ -387,6 +396,8 @@ def render_app_bar(case_name=None, *, has_selected=True):
             on_change=_sync_language,
             label_visibility="collapsed",
         )
+
+    auth_ui.render_account(current_user, lang)
 
 
 def render_floating_dock(mode: str, *, has_selected: bool = False):
@@ -713,9 +724,10 @@ def render_case_list():
         f"{inline_stats}"
         "</div>"
     )
-    with action_col.container(horizontal=True, horizontal_alignment="right"):
-        with st.popover(t("register_case", lang), icon=":material/add:"):
-            case_ui.render_register_form(cases, lang=lang)
+    if can(current_user, REGISTER):
+        with action_col.container(horizontal=True, horizontal_alignment="right"):
+            with st.popover(t("register_case", lang), icon=":material/add:"):
+                case_ui.render_register_form(cases, lang=lang)
 
     card_previews = {
         cid: build_case_preview_info(cid, case_obj, lang)
@@ -871,13 +883,13 @@ def render_viewer(viewer_id):
             width="stretch",
         )
 
-        if use_mock:
+        if use_mock and can(current_user, REGISTER):
             with st.popover(t("attach_png", lang), icon=":material/attach_file:"):
                 with st.form(f"attach_ct_{viewer_id}_{slice_number}", clear_on_submit=True):
                     png_file = st.file_uploader(t("mock_ct_png", lang), type=["png"])
                     attach_clicked = st.form_submit_button(t("attach_submit", lang), type="primary")
 
-                if attach_clicked:
+                if attach_clicked and auth_ui.require_permission(REGISTER) is not None:
                     if png_file is None:
                         st.warning(t("attach_warning", lang))
                     else:
@@ -893,7 +905,7 @@ def render_viewer(viewer_id):
                                 t("attach_success", lang, case_id=viewer_id, slice_number=slice_number)
                             )
 
-        if viewer_status == "검토 대기":
+        if can(current_user, REVIEW) and viewer_status == "검토 대기":
             st.button(
                 t("start_review", lang),
                 key=f"start_review_{viewer_id}",
@@ -902,7 +914,7 @@ def render_viewer(viewer_id):
                 on_click=set_review_status,
                 args=(viewer_id, "검토 중"),
             )
-        elif viewer_status == "검토 중":
+        elif can(current_user, REVIEW) and viewer_status == "검토 중":
             st.button(
                 t("complete_review", lang),
                 key=f"complete_review_{viewer_id}",
@@ -1356,8 +1368,8 @@ def render_viewer(viewer_id):
             roi_enabled = st.toggle(
                 t("toggle_roi", lang),
                 key=f"show_roi_{viewer_id}",
-                disabled=original_bytes is None,
-            )
+                disabled=original_bytes is None or not can(current_user, REVIEW),
+            ) and can(current_user, REVIEW)
 
         saved_bounds = roi_by_slice.get(roi_key)
         bounds = saved_bounds
@@ -1421,7 +1433,7 @@ def render_viewer(viewer_id):
             bounds = normalize_roi_bounds(raw_bounds, width, height)
             if raw_bounds is None:
                 bounds = saved_bounds
-            elif bounds is not None:
+            elif bounds is not None and can(current_user, REVIEW):
                 roi_by_slice[roi_key] = bounds
 
             if mode == "영상에서 드래그":
@@ -1554,9 +1566,10 @@ def render_viewer(viewer_id):
                 key=f"select_measurement_{viewer_id}",
                 type="primary" if selected_by_case.get(viewer_id) is None else "secondary",
                 icon=":material/bookmark_added:" if selected_by_case.get(viewer_id) is not None else ":material/bookmark_add:",
-                disabled=original_bytes is None or not has_values,
+                disabled=original_bytes is None or not has_values or not can(current_user, REVIEW),
             ):
-                selected_by_case[viewer_id] = deepcopy(summary)
+                if auth_ui.require_permission(REVIEW) is not None:
+                    selected_by_case[viewer_id] = deepcopy(summary)
 
         render_measurement_values(summary, lang=lang)
         if original_bytes is None:
@@ -1602,10 +1615,11 @@ def render_viewer(viewer_id):
                     placeholder=t("memo_placeholder", lang),
                     height=104,
                     label_visibility="collapsed",
+                    disabled=not can(current_user, REVIEW),
                 )
-                submitted = st.form_submit_button(t("memo_submit", lang), type="primary")
+                submitted = st.form_submit_button(t("memo_submit", lang), type="primary", disabled=not can(current_user, REVIEW))
 
-            if submitted:
+            if submitted and auth_ui.require_permission(REVIEW) is not None:
                 note = note.strip()
                 if note:
                     case_notes.append({"slice_number": slice_number, "text": note})
