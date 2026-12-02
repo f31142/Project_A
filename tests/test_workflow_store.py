@@ -93,6 +93,10 @@ def test_transitions_and_history_atomic(repo):
     repo.transition(R,'C1',IN_PROGRESS)
     with pytest.raises(WorkflowError):
         repo.assign(A,'C1','s')
+    with pytest.raises(WorkflowError):
+        repo.transition(R,'C1',DONE)
+    from report_store import ReportRepository
+    ReportRepository(repo).save_report(R,'C1','Reviewed',{},None,1)
     repo.transition(R,'C1',DONE)
     with pytest.raises(WorkflowError):
         repo.transition(R,'C1',DONE)
