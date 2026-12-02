@@ -88,7 +88,14 @@ def _file_storage(root):
 
 def _connect():
     """(케이스 정보 저장소, CT 파일 저장소, 연결 오류 문구)를 돌려줍니다."""
-    root = _secret_section("storage").get("root") or os.environ.get("CASE_STORAGE_ROOT") or DEFAULT_STORAGE_ROOT
+    if os.name == "nt":
+        root = DEFAULT_STORAGE_ROOT
+    else:
+        root = (
+        _secret_section("storage").get("root")
+        or os.environ.get("CASE_STORAGE_ROOT")
+        or DEFAULT_STORAGE_ROOT
+    )
     storage = _file_storage(str(root))
 
     if not _secret_section("firebase"):
