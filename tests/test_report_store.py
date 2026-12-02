@@ -76,3 +76,63 @@ def test_series_mismatch(repositories):
     with pytest.raises(ReportError):
         repo.save_report(R,'C1','report',{},None,1,'wrong')
     assert repo.get_report(R,'C1') is None
+
+
+def test_reopen_preserves_report_notes_and_requires_fresh_report(repositories):
+    from workflow_store import report_ready
+    flow, repo = repositories
+    flow.transition(R, 'C1', IN_PROGRESS)
+    flow.db.docs[('cases','C1','review_notes','n1')] = {'text':'keep'}
+    repo.save_report(R, 'C1', 'first review', {1: 3}, 5, 2)
+    flow.transition(R, 'C1', DONE)
+    prior = repo.get_report(R, 'C1')
+    for actor in (A, S):
+        with pytest.raises(WorkflowError):
+            flow.reopen(actor, 'C1')
+    with pytest.raises(WorkflowError):
+        flow.transition(R, 'C1', IN_PROGRESS)  # stale Start button
+    flow.reopen(R, 'C1')
+    case = flow.db.docs[('cases','C1')]
+    assert case['review_status'] == IN_PROGRESS and case['review_revision'] == 1
+    assert case['assignee_uid'] == 'r'
+    assert flow.visible_cases(R, {'C1': {'source':'stored'}})['C1']['review_revision'] == 1
+    assert repo.get_report(R, 'C1') == prior
+    assert flow.db.docs[('cases','C1','review_reports','revision_0')] == prior
+    assert flow.db.docs[('cases','C1','review_notes','n1')]['text'] == 'keep'
+    assert flow.history(R,'C1')[-1]['action'] == 'reopen'
+    assert not report_ready(prior, R, 'C1', 1)
+    with pytest.raises(WorkflowError):
+        flow.transition(R,'C1',DONE)
+    with pytest.raises(WorkflowError):
+        flow.reopen(R,'C1')
+    repo.save_report(R,'C1','second review', {1: 4}, 6, 2)
+    assert report_ready(repo.get_report(R,'C1'), R,'C1',1)
+    flow.transition(R,'C1',DONE)
+    flow.reopen(R,'C1')
+    assert flow.db.docs[('cases','C1','review_reports','revision_1')]['text'] == 'second review'
+    assert flow.db.docs[('cases','C1','review_reports','revision_0')]['text'] == 'first review'
+    with pytest.raises(WorkflowError):
+        flow.transition(R,'C1',DONE)
+
+
+def test_reopen_legacy_completed_without_report(repositories):
+    flow, repo = repositories
+    flow.db.docs[('cases','C1')]['review_status'] = DONE
+    flow.reopen(R,'C1')
+    assert repo.get_report(R,'C1') is None
+    with pytest.raises(WorkflowError):
+        flow.transition(R,'C1',DONE)
+    repo.save_report(R,'C1','legacy re-review',{},None,1)
+    flow.transition(R,'C1',DONE)
+    assert flow.db.docs[('cases','C1')]['review_status'] == DONE
+
+
+def test_reopen_rejects_waiting_and_inactive(repositories):
+    flow, _ = repositories
+    with pytest.raises(WorkflowError):
+        flow.reopen(R,'C1')
+    flow.db.docs[('cases','C1')]['review_status'] = DONE
+    flow.db.docs[('users','r')]['active'] = False
+    with pytest.raises(WorkflowError):
+        flow.reopen(R,'C1')
+    assert flow.db.docs[('cases','C1')]['review_status'] == DONE
