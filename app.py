@@ -37,6 +37,7 @@ from i18n import (
 from roi_analysis import build_measurement_summary, normalize_roi_bounds, summarize_roi
 
 import auth_ui
+import review_ui
 from permissions import REGISTER, REVIEW, can
 
 APP_DIR = Path(__file__).resolve().parent
@@ -301,7 +302,6 @@ mock_measurements = {
 
 review_statuses = st.session_state.setdefault("review_statuses", {})
 uploads_by_case = st.session_state.setdefault("uploaded_ct_images", {})
-notes_by_case = st.session_state.setdefault("review_notes", {})
 roi_by_slice = st.session_state.setdefault("roi_by_slice", {})
 
 
@@ -846,7 +846,6 @@ def render_viewer(viewer_id):
     )
     area_title = t("area_title_dicom", lang) if is_dicom else t("area_title_mock", lang)
     uploaded_slices = uploads_by_case.setdefault(viewer_id, {}) if use_mock else {}
-    case_notes = notes_by_case.setdefault(viewer_id, [])
     viewer_status = review_statuses.get(viewer_id, "검토 대기")
 
     if total_slices == 1:
@@ -1587,69 +1586,11 @@ def render_viewer(viewer_id):
             ):
                 render_measurement_values(selected, lang=lang)
 
-    with st.container(border=True, key="card_memo", gap="medium"):
-        with st.container(horizontal=True, vertical_alignment="center"):
-            st.html(
-                section_heading(
-                    "05",
-                    t("sec_05_title", lang),
-                    t("sec_05_desc", lang),
-                    "section-memo",
-                ),
-                width="stretch",
-            )
-            note_count_slot = st.empty()
-
-        compose_column, notes_column = st.columns(2, gap="large")
-
-        with compose_column:
-            st.html(
-                '<div class="memo-head">'
-                f'<span class="caption">{escape(t("memo_content_label", lang))}</span>'
-                f'<span class="slice-tag">{escape(t("memo_slice_tag", lang, slice_number=slice_number))}</span>'
-                "</div>"
-            )
-            with st.form(f"review_note_{viewer_id}", clear_on_submit=True, border=False):
-                note = st.text_area(
-                    t("memo_content_label", lang),
-                    placeholder=t("memo_placeholder", lang),
-                    height=104,
-                    label_visibility="collapsed",
-                    disabled=not can(current_user, REVIEW),
-                )
-                submitted = st.form_submit_button(t("memo_submit", lang), type="primary", disabled=not can(current_user, REVIEW))
-
-            if submitted and auth_ui.require_permission(REVIEW) is not None:
-                note = note.strip()
-                if note:
-                    case_notes.append({"slice_number": slice_number, "text": note})
-                    st.success(t("memo_saved", lang))
-                else:
-                    st.warning(t("memo_empty_warning", lang))
-
-        note_count_slot.html(
-            f'<span class="memo-count-pill">{escape(t("memo_count", lang, count=len(case_notes)))}</span>',
-            width="content",
-        )
-
-        with notes_column:
-            if case_notes:
-                items = "".join(
-                    "<li>"
-                    f'<span class="memo-slice">{escape(t("memo_slice_badge", lang, slice_number=saved_note["slice_number"]))}</span>'
-                    f'<span class="memo-text">{escape(saved_note["text"])}</span>'
-                    "</li>"
-                    for saved_note in reversed(case_notes)
-                )
-                st.html(f'<ol class="memo-list">{items}</ol>')
-                st.html(f'<span class="caption">{escape(t("memo_order_caption", lang))}</span>')
-            else:
-                st.html(
-                    '<div class="empty">'
-                    f'<span class="empty-title">{escape(t("memo_empty_title", lang))}</span>'
-                    f'<span class="empty-desc">{escape(t("memo_empty_desc", lang))}</span>'
-                    "</div>"
-                )
+    case_notes = review_ui.render_review_notes(
+        current_user, viewer_id, slice_number, slice_key, total_slices,
+        section_heading("05", t("sec_05_title", lang), t("sec_05_desc", lang), "section-memo"),
+        render_measurement_values, dicom_slices, uploaded_slices, case_images, MOCK_CT_DIR, lang,
+    )
 
     quick_roi = summary.get("roi")
     if quick_roi is not None:
@@ -1664,7 +1605,9 @@ def render_viewer(viewer_id):
             f'<div class="quick-roi-line is-empty">{escape(t("quick_roi_empty", lang))}</div>'
         )
 
-    if case_notes:
+    if case_notes is None:
+        quick_memo_html = '<span class="caption">' + ("검토 기록 조회 실패" if lang == LANG_KO else "Could not load review notes") + "</span>"
+    elif case_notes:
         recent_items = "".join(
             "<li>"
             f'<span class="quick-memo-tag">#{saved_note["slice_number"]}</span>'
