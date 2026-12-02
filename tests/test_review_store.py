@@ -5,6 +5,7 @@ import pytest
 
 from permissions import User
 from review_store import ReviewRepository, ReviewStoreError, build_note, measurement_slice
+from workflow_store import WorkflowError
 
 REVIEWER = User('r1', 'r@example.com', 'reviewer')
 REGISTRAR = User('r2', 'a@example.com', 'registrar')
@@ -64,14 +65,19 @@ def test_invalid_slice_rejected(number):
 def test_save_path_and_server_timestamp():
     db = Mock()
     stamp = object()
-    repo = ReviewRepository(db, stamp)
+    workflow = Mock()
+    tx = Mock()
+    workflow.transaction.side_effect = lambda operation: operation(tx)
+    repo = ReviewRepository(db, stamp, workflow)
     note_id = repo.save_note(REVIEWER, CASE, 42, 'note', measurement())
     db.collection.assert_called_once_with('cases')
     db.collection.return_value.document.assert_called_once_with(CASE)
     collection = db.collection.return_value.document.return_value.collection
     collection.assert_called_once_with('review_notes')
     collection.return_value.document.assert_called_once_with(note_id)
-    data = collection.return_value.document.return_value.create.call_args.args[0]
+    workflow.require_case.assert_called_once_with(REVIEWER, CASE, "review", tx)
+    ref, data = tx.create.call_args.args
+    assert ref is collection.return_value.document.return_value
     assert data['created_at'] is stamp
     assert data['slice_number'] == 27
 
@@ -82,7 +88,8 @@ def test_read_both_roles_and_preserve_document_id():
     snapshot.to_dict.return_value = {'slice_number': 27, 'text': 'note'}
     query = db.collection.return_value.document.return_value.collection.return_value.order_by
     query.return_value.stream.return_value = [snapshot]
-    repo = ReviewRepository(db, object())
+    workflow = Mock()
+    repo = ReviewRepository(db, object(), workflow)
     for user in (REGISTRAR, REVIEWER):
         assert repo.list_notes(user, CASE)[0]['note_id'] == 'note1'
     query.assert_called_with('created_at')
@@ -97,9 +104,21 @@ def test_read_requires_login():
 
 def test_db_error_does_not_claim_saved():
     db = Mock()
-    db.collection.side_effect = RuntimeError('secret')
+    workflow = Mock()
+    workflow.transaction.side_effect = RuntimeError('secret')
     with pytest.raises(ReviewStoreError, match='Could not confirm'):
-        ReviewRepository(db, object()).save_note(REVIEWER, CASE, 42, 'note')
+        ReviewRepository(db, object(), workflow).save_note(REVIEWER, CASE, 42, 'note')
+
+def test_unassigned_reviewer_cannot_save_or_read():
+    db, workflow = Mock(), Mock()
+    workflow.transaction.side_effect = lambda operation: operation(Mock())
+    workflow.require_case.side_effect = WorkflowError('not assigned')
+    repo = ReviewRepository(db, object(), workflow)
+    with pytest.raises(ReviewStoreError):
+        repo.save_note(REVIEWER, CASE, 42, 'note')
+    with pytest.raises(ReviewStoreError):
+        repo.list_notes(REVIEWER, CASE)
+    db.collection.assert_not_called()
 
 
 def test_dicom_navigation_checks_uid():
