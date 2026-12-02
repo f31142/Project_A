@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from case_validation import validate_case_id_format
+from seg_upload import SEG_RELATIVE_PATH, inspect_ct_and_seg, validate_seg_upload
 
 INITIAL_REVIEW_STATUS = "검토 대기"
 STORAGE_BACKEND = "jcloud_disk"
@@ -57,7 +58,7 @@ class LocalFileStorage:
             raise ValueError(f"저장소 밖의 경로예요: {image_ref}")
         return path
 
-    def save_upload(self, case_id, files):
+    def save_upload(self, case_id, files, seg_file=None):
         """파일을 임시 폴더에 모두 쓴 뒤 최종 위치로 옮깁니다. image_ref를 돌려줍니다."""
         if not case_id or validate_case_id_format(case_id):
             raise ValueError(f"저장할 수 없는 케이스 ID예요: {case_id!r}")
@@ -72,6 +73,10 @@ class LocalFileStorage:
             # 원본 파일명은 겹칠 수 있으므로 선택 순서대로 번호를 붙여 저장합니다.
             for index, file in enumerate(files, start=1):
                 (temp_dir / f"{index:04d}.dcm").write_bytes(file.getvalue())
+            if seg_file is not None:
+                seg_path = temp_dir / SEG_RELATIVE_PATH
+                seg_path.parent.mkdir()
+                seg_path.write_bytes(seg_file.getvalue())
             final_dir.parent.mkdir(parents=True, exist_ok=True)
             temp_dir.replace(final_dir)
         except OSError as error:
@@ -215,9 +220,11 @@ def make_firestore_repository(service_account_info):
 # ---------------------------------------------------------------------------
 
 
-def register_case(repository, storage, case_id, exam_type, files, created_by=None, inspect_series=None, assignee_uid=None):
+def register_case(repository, storage, case_id, exam_type, files, created_by=None, inspect_series=None, assignee_uid=None, *, seg_file=None):
     """파일 저장 → 시리즈 검사 → 문서 생성 순서로 케이스를 등록합니다.
 
+    SEG를 첨부하면 CT와 SEG를 같은 업로드 폴더에 저장하고 뷰어와 동일한 검사기로 검증합니다.
+    file_count/total_bytes는 기존 CT 기준이며 SEG 용량은 seg_bytes로 별도 기록합니다.
     입력 검사(case_validation)는 호출 전에 끝났다고 가정합니다.
     inspect_series(폴더 Path) -> (series_uid, slice_count):
         저장한 폴더를 열어 한 CT 시리즈인지 확인합니다. 화면에서는 B 담당의 dicom_ct.load_ct_series를 씁니다.
@@ -226,6 +233,9 @@ def register_case(repository, storage, case_id, exam_type, files, created_by=Non
     문서 쓰기가 확정 실패(중복·거절)일 때만 이번 업로드 폴더를 지우고, 결과 불명이면 파일을 보존합니다.
     """
     files = list(files)
+    seg_errors = validate_seg_upload(seg_file)
+    if seg_errors:
+        raise CaseStoreError(" ".join(seg_errors))
     # 실패할 수 있는 값 계산은 파일을 쓰기 전에 끝내 둡니다.
     data = {
         "case_id": case_id,
@@ -239,19 +249,28 @@ def register_case(repository, storage, case_id, exam_type, files, created_by=Non
         # 로그인(D 담당)이 연결되면 등록자 UID를 넣습니다.
         "created_by": created_by,
     }
-    image_ref = storage.save_upload(case_id, files)
+    if seg_file is None:
+        image_ref = storage.save_upload(case_id, files)
+    else:
+        data["seg_bytes"] = len(seg_file.getvalue())
+        image_ref = storage.save_upload(case_id, files, seg_file=seg_file)
+        data["seg_ref"] = f"{image_ref}/{SEG_RELATIVE_PATH}"
     data["image_ref"] = image_ref
 
-    if inspect_series is not None:
+    if inspect_series is not None or seg_file is not None:
         # 아직 문서를 쓰기 전이라, 여기서 실패하면 업로드를 지워도 가리키는 문서가 없습니다.
         try:
-            series_uid, slice_count = inspect_series(storage.path_for(image_ref))
+            folder = storage.path_for(image_ref)
+            if seg_file is not None:
+                series_uid, slice_count = inspect_ct_and_seg(folder)
+            else:
+                series_uid, slice_count = inspect_series(folder)
         except ValueError as error:
             note = _discard_upload(storage, image_ref)
-            raise CaseStoreError(f"올바른 CT 시리즈가 아니라 등록을 취소했어요. {error}{note}") from error
+            raise CaseStoreError(f"올바른 CT/SEG 데이터가 아니라 등록을 취소했어요. {error}{note}") from error
         except Exception as error:
             note = _discard_upload(storage, image_ref)
-            raise CaseStoreError(f"CT 시리즈를 확인하지 못해 등록을 취소했어요. ({error}){note}") from error
+            raise CaseStoreError(f"CT/SEG 데이터를 확인하지 못해 등록을 취소했어요. ({error}){note}") from error
         data["series_uid"] = series_uid
         data["slice_count"] = slice_count
 
