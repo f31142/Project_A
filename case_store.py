@@ -158,6 +158,9 @@ class FirestoreCaseRepository:
 
         stored = dict(data)
         stored["created_at"] = SERVER_TIMESTAMP
+        if stored.get("assignee_uid"):
+            stored["assigned_at"] = SERVER_TIMESTAMP
+            stored["assigned_by"] = stored.get("created_by")
         try:
             # create()는 문서가 이미 있으면 실패하므로, 동시에 같은 ID로 등록해도 하나만 성공합니다.
             # retry=None: 자동 재시도를 끕니다. 재시도가 있으면 앞선 시도가 늦게 반영됐는데
@@ -212,7 +215,7 @@ def make_firestore_repository(service_account_info):
 # ---------------------------------------------------------------------------
 
 
-def register_case(repository, storage, case_id, exam_type, files, created_by=None, inspect_series=None):
+def register_case(repository, storage, case_id, exam_type, files, created_by=None, inspect_series=None, assignee_uid=None):
     """파일 저장 → 시리즈 검사 → 문서 생성 순서로 케이스를 등록합니다.
 
     입력 검사(case_validation)는 호출 전에 끝났다고 가정합니다.
@@ -232,7 +235,7 @@ def register_case(repository, storage, case_id, exam_type, files, created_by=Non
         "file_count": len(files),
         "total_bytes": sum(len(file.getvalue()) for file in files),
         "review_status": INITIAL_REVIEW_STATUS,
-        "assignee_uid": None,
+        "assignee_uid": assignee_uid,
         # 로그인(D 담당)이 연결되면 등록자 UID를 넣습니다.
         "created_by": created_by,
     }

@@ -21,6 +21,7 @@ import pandas as pd
 import streamlit as st
 
 from auth_ui import require_permission
+import workflow_ui
 from permissions import REGISTER
 
 from case_list import (
@@ -193,6 +194,9 @@ def render_register_form(cases, lang=LANG_KO):
 
     성공하면 cases에 새 레코드를 넣어 같은 화면의 목록에 바로 보이게 합니다.
     """
+    user = require_permission(REGISTER)
+    if user is None:
+        return
     with st.form("register_case"):
         case_id_input = st.text_input(
             t("register_new_id", lang),
@@ -209,6 +213,7 @@ def render_register_form(cases, lang=LANG_KO):
             accept_multiple_files=True,
             help=t("ct_dicom_help", lang),
         )
+        assignee_uid = workflow_ui.reviewer_picker(user, lang, "d_register_reviewer")
         submitted = st.form_submit_button(t("submit_register", lang), type="primary")
 
     if not submitted:
@@ -218,6 +223,12 @@ def render_register_form(cases, lang=LANG_KO):
     if user is None:
         return
 
+    try:
+        workflow_ui.repository().validate_reviewer(user, assignee_uid)
+    except Exception:
+        st.warning("활성 검토자를 선택해 주세요. / Select an active reviewer.")
+        return
+
     new_case_id, errors = validate_registration(case_id_input, cases, dicom_files)
     if errors:
         for error in errors:
@@ -225,8 +236,8 @@ def render_register_form(cases, lang=LANG_KO):
         return
 
     repository, storage, connect_error = _connect()
-    if repository is None:
-        st.error(t("storage_not_connected", lang, error=connect_error))
+    if repository is None or not repository.is_persistent:
+        st.error(t("storage_not_connected", lang, error=connect_error or "Firestore required"))
         return
 
     try:
@@ -239,6 +250,7 @@ def render_register_form(cases, lang=LANG_KO):
                 dicom_files,
                 created_by=user.uid,
                 inspect_series=inspect_ct_series,
+                assignee_uid=assignee_uid,
             )
     except CaseAlreadyExistsError as error:
         st.warning(str(error))
@@ -251,6 +263,7 @@ def render_register_form(cases, lang=LANG_KO):
         return
 
     cases[new_case_id] = _with_server_path(case_record(new_case_id, saved, SOURCE_STORED), storage)
+    cases[new_case_id]["assignee_uid"] = saved["assignee_uid"]
     total_mb = saved["total_bytes"] / (1024 * 1024)
     summary = t(
         "register_summary",
@@ -389,7 +402,7 @@ def render_case_table(
 ):
     """검색창·상태 필터·카드/표 전환·새로고침·케이스 목록·개수 안내를 그립니다.
 
-    review_statuses: 이 세션에서 바꾼 검토 상태 {case_id: status} (D 연결 전 시연용)
+    review_statuses: 상태 덮어쓰기 옵션. D 연동 후에는 빈 dict를 전달해 Firestore 상태를 표시합니다.
     statuses: 화면이 아는 검토 상태 목록 / status_marks: {상태: 표시 기호}
     고른 행을 app.py 요약 카드가 쓰던 형식의 dict로 돌려줍니다. 표가 비면 None입니다.
         {"케이스 ID", "검사 종류", "단면 수", "검토 상태"}
