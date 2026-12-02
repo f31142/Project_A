@@ -39,6 +39,7 @@ from roi_analysis import build_measurement_summary, normalize_roi_bounds, summar
 import auth_ui
 import review_ui
 import report_ui
+import processing_ui
 import workflow_ui
 from permissions import REGISTER, REVIEW, can
 
@@ -1296,6 +1297,7 @@ def render_viewer(viewer_id):
                 result = None
                 factor = 1.0
                 param_badge = ""
+                processing_parameters = {}
 
                 if method == "밝기 보정":
                     brightness_key = f"brightness_{viewer_id}"
@@ -1311,6 +1313,7 @@ def render_viewer(viewer_id):
                     scaled = original.astype(np.float32) * factor
                     result = np.clip(scaled, 0, 255).astype(np.uint8)
                     param_badge = f"×{factor:.1f}"
+                    processing_parameters = {"factor": factor}
                     st.html(f'<span class="caption">{escape(t("brightness_hint", lang))}</span>')
                     st.button(
                         t("brightness_reset", lang),
@@ -1325,14 +1328,17 @@ def render_viewer(viewer_id):
                     clip_val = st.slider(t("clahe_clip", lang), 1.0, 5.0, 2.0, 0.1)
                     tile_val = st.select_slider(t("clahe_tile", lang), options=[4, 8, 16], value=8)
                     param_badge = f"{clip_val:.1f} · {tile_val}×{tile_val}"
+                    processing_parameters = {"clip_limit": clip_val, "tile_size": tile_val}
 
                 elif method == "양방향 필터":
                     sigma_val = st.slider(t("bilateral_sigma", lang), 1, 150, 50)
                     param_badge = f"σ {sigma_val}"
+                    processing_parameters = {"sigma": sigma_val}
 
                 elif method == "Canny 경계 검출":
                     low_t, high_t = st.slider(t("canny_thresh", lang), 0, 255, (50, 150))
                     param_badge = f"{low_t}–{high_t}"
+                    processing_parameters = {"low_threshold": low_t, "high_threshold": high_t}
 
                 elif method == "2D 연결 성분 분석":
                     st.caption(t("cc_caption", lang))
@@ -1360,6 +1366,12 @@ def render_viewer(viewer_id):
                         st.image(result, width="stretch")
                         result_caption += f'<span class="mono is-accent">{escape(param_badge)}</span>'
                     st.html(f'<div class="tile-caption">{result_caption}</div>')
+
+            processing_ui.render_save(
+                current_user, case, viewer_status, ct_slice, slice_number, method,
+                processing_parameters, original_bytes, result, lang,
+            )
+        processing_ui.render_history(current_user, case, lang)
 
     with st.container(border=True, key="card_roi", gap="medium"):
         with st.container(horizontal=True, vertical_alignment="center"):
