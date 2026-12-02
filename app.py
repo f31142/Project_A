@@ -279,9 +279,7 @@ def reset_slice_roi(roi_key):
     st.session_state[rev_key] = st.session_state.get(rev_key, 0) + 1
 
 
-initial_cases = {
-    "HCC_004": {"exam": "치료 전 CT", "slice_count": 79},
-}
+initial_cases = {}
 
 # A 담당(case_ui.py): Firestore에 등록된 케이스와 위 모의 케이스를 합쳐 읽습니다.
 import case_ui  # noqa: E402
@@ -291,17 +289,9 @@ cases = workflow_ui.visible_cases(current_user, case_ui.load_cases(initial_cases
 if st.session_state.pop("d_workflow_error", None):
     st.error("검토 상태 변경을 확인하지 못했습니다. 현재 상태를 확인해 주세요. / Status change not confirmed.")
 
-mock_ct_images = {
-    "HCC_004": {
-        34: "slice_034.png",
-        41: "slice_041.png",
-        50: "slice_050.png",
-    },
-}
+mock_ct_images = {}
 
-mock_measurements = {
-    "HCC_004": TumorMeasurement(areas_mm2={34: 2960, 41: 3190, 50: 1570}, volume_ml=154.8),
-}
+mock_measurements = {}
 
 review_statuses = {}  # Firestore 상태를 사용하고 세션 상태는 덮어쓰지 않습니다.
 uploads_by_case = st.session_state.setdefault("uploaded_ct_images", {})
