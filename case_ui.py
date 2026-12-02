@@ -303,7 +303,8 @@ def _render_case_card(row, case, preview_meta, *, is_selected, lang, on_open_vie
     badge_html = f'<span class="badge badge-{badge_cls}">{escape(label_status(status, lang))}</span>'
 
     preview_url = preview_meta.get("preview_url")
-    tag_text = preview_meta.get("tag")
+    tag_text = (("삭제 중" if lang == LANG_KO else "Deletion pending")
+                if case.get("deletion_pending") else preview_meta.get("tag"))
     tag_html = f'<span class="case-card-tag">{escape(tag_text)}</span>' if tag_text else ""
 
     if preview_url:
@@ -365,7 +366,7 @@ def _render_case_card(row, case, preview_meta, *, is_selected, lang, on_open_vie
                     on_click=_select_case,
                     args=(case_id,),
                 )
-            if on_open_viewer is not None:
+            if on_open_viewer is not None and not case.get("deletion_pending"):
                 st.button(
                     t("card_open_viewer", lang),
                     key=f"card_open_btn_{safe_key}",

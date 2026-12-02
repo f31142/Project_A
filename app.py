@@ -285,6 +285,7 @@ initial_cases = {
 
 # A 담당(case_ui.py): Firestore에 등록된 케이스와 위 모의 케이스를 합쳐 읽습니다.
 import case_ui  # noqa: E402
+import case_delete_ui  # noqa: E402
 
 cases = workflow_ui.visible_cases(current_user, case_ui.load_cases(initial_cases))
 if st.session_state.pop("d_workflow_error", None):
@@ -698,6 +699,7 @@ def render_case_list():
     lang = current_lang()
     render_app_bar(has_selected=bool(cases))
     case_ui.render_storage_notice(lang=lang)
+    case_delete_ui.render_result(lang)
     if not cases and can(current_user, REVIEW):
         st.info("배정된 케이스가 없습니다. 등록자에게 배정을 요청해 주세요." if lang == LANG_KO else "No assigned cases. Ask a registrar to assign a case.")
 
@@ -728,7 +730,7 @@ def render_case_list():
                 case_ui.render_register_form(cases, lang=lang)
 
     card_previews = {
-        cid: build_case_preview_info(cid, case_obj, lang)
+        cid: ({} if case_obj.get("deletion_pending") else build_case_preview_info(cid, case_obj, lang))
         for cid, case_obj in cases.items()
     }
 
@@ -758,6 +760,11 @@ def render_case_list():
 
         selected_id = selected_case["케이스 ID"]
         case = cases[selected_id]
+        if case.get("deletion_pending"):
+            st.subheader(selected_id)
+            case_delete_ui.render_delete(current_user, case, lang)
+            render_floating_dock("list", has_selected=False)
+            return
         display_name = escape(label_case_name(case, lang))
         info = card_previews[selected_id]
         slice_count = info["slice_count"]
@@ -808,6 +815,7 @@ def render_case_list():
             "</dl>"
         )
         workflow_ui.render_assignment(current_user, case, lang)
+        case_delete_ui.render_delete(current_user, case, lang)
         if ct_error and registered_ct:
             st.warning(ct_error)
         st.button(
@@ -1654,7 +1662,7 @@ def render_viewer(viewer_id):
 
 
 viewer_case_id = st.session_state.get("viewer_case_id")
-if viewer_case_id in cases:
+if viewer_case_id in cases and not cases[viewer_case_id].get("deletion_pending"):
     render_viewer(viewer_case_id)
 else:
     st.session_state.pop("viewer_case_id", None)
