@@ -56,6 +56,9 @@ def case_record(case_id, doc, source=SOURCE_STORED):
     if source == SOURCE_STORED:
         storage_ref = _text(doc.get("image_ref"))
         series_uid = _text(doc.get("series_uid"))
+        seg_ref = _text(doc.get("seg_ref"))
+        if seg_ref:
+            record["seg_storage_ref"] = seg_ref
         if storage_ref:
             record["storage_ref"] = storage_ref
         if series_uid:
