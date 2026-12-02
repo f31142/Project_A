@@ -129,37 +129,6 @@ def _with_server_path(case, storage):
             pass
     return case
 
-
-def _load_synthetic_hcc_001():
-    directory = APP_DIR / "assets" / "synthetic_ct" / "HCC_001"
-    ct_directory = directory / "ct"
-    seg_path = directory / "seg.dcm"
-    if not ct_directory.is_dir() or not seg_path.is_file():
-        return None
-
-    try:
-        metadata = loads((directory / "case.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(metadata, dict) or metadata.get("synthetic") is not True:
-        return None
-    series_uid = metadata.get("series_uid")
-    if not isinstance(series_uid, str) or not series_uid:
-        return None
-
-    # A separate key keeps test measurements and notes apart from a registered HCC_001.
-    case = case_record("demo:HCC_001", metadata, SOURCE_DEMO)
-    case.update(
-        display_name="HCC_001 (AI 생성 테스트용 이미지)",
-        exam="치료 전 CT · 합성 실험용",
-        image_ref=str(ct_directory),
-        seg_ref=str(seg_path),
-        series_uid=series_uid,
-        synthetic=True,
-    )
-    return case
-
-
 # ---------------------------------------------------------------------------
 # app.py가 부르는 함수
 # ---------------------------------------------------------------------------
@@ -179,13 +148,10 @@ def load_cases(demo_cases):
             error = f"저장된 케이스 목록을 불러오지 못했어요: {list_error}"
     st.session_state[KEY_LOAD_ERROR] = error
 
-    cases = merge_cases(stored_docs, demo_cases)
-    synthetic_case = _load_synthetic_hcc_001()
-    if synthetic_case is not None:
-        cases[synthetic_case["case_id"]] = synthetic_case
-    for case in cases.values():
-        _with_server_path(case, storage)
-    return dict(sorted(cases.items(), key=lambda entry: case_display_name(entry[1])))
+cases = merge_cases(stored_docs, demo_cases)
+for case in cases.values():
+    _with_server_path(case, storage)
+return dict(sorted(cases.items(), key=lambda entry: case_display_name(entry[1])))
 
 
 def render_storage_notice(lang=LANG_KO):
