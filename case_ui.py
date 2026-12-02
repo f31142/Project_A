@@ -148,10 +148,10 @@ def load_cases(demo_cases):
             error = f"저장된 케이스 목록을 불러오지 못했어요: {list_error}"
     st.session_state[KEY_LOAD_ERROR] = error
 
-cases = merge_cases(stored_docs, demo_cases)
-for case in cases.values():
-    _with_server_path(case, storage)
-return dict(sorted(cases.items(), key=lambda entry: case_display_name(entry[1])))
+    cases = merge_cases(stored_docs, demo_cases)
+    for case in cases.values():
+        _with_server_path(case, storage)
+    return dict(sorted(cases.items(), key=lambda entry: case_display_name(entry[1])))
 
 
 def render_storage_notice(lang=LANG_KO):
