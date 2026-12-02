@@ -8,6 +8,7 @@ import auth_ui
 from i18n import LANG_KO, t
 from permissions import REVIEW, VIEW, can
 from review_store import ReviewStoreError, make_review_repository, measurement_slice
+from user_display import EmailDirectory
 
 
 @st.cache_resource(show_spinner=False)
@@ -101,6 +102,7 @@ def render_review_notes(user, case_id, slice_number, slice_key, total_slices,
                         f'<span class="empty-desc">{escape(t("memo_empty_desc", lang))}</span></div>')
             else:
                 st.caption(t('memo_order_caption', lang))
+                directory = EmailDirectory()
                 for saved in reversed(notes):
                     number = saved['slice_number']
                     with st.container(border=True):
@@ -108,7 +110,8 @@ def render_review_notes(user, case_id, slice_number, slice_key, total_slices,
                         st.text(saved['text'])
                         timestamp = saved.get('created_at')
                         time_text = timestamp.isoformat(timespec='seconds') if hasattr(timestamp, 'isoformat') else str(timestamp or '')
-                        st.caption(f'{saved.get("author_email") or saved.get("author_uid", "")} · {time_text}')
+                        author = directory.label(saved.get("author_uid"), lang, recorded_email=saved.get("author_email"))
+                        st.caption(f"{author} · {time_text}")
                         measurement = saved.get('measurement')
                         if measurement is not None:
                             with st.expander(t('saved_measurement_expander', lang, slice_number=number)):
