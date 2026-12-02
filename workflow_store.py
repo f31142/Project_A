@@ -131,6 +131,12 @@ class WorkflowRepository:
             previous = data.get('review_status', WAITING)
             if NEXT_STATUS.get(previous) != target:
                 raise WorkflowError('Review status changed or transition is not allowed.')
+            if target == DONE:
+                report = _read(ref.collection('review_reports').document('summary'), transaction)
+                if (not isinstance(report, dict) or report.get('case_id') != case_id
+                        or report.get('author_uid') != user.uid or report.get('author_role') != 'reviewer'
+                        or not isinstance(report.get('text'), str) or not report['text'].strip()):
+                    raise WorkflowError('Save the summary report before completing review.')
             transaction.update(ref, {'review_status': target, 'review_updated_by': user.uid,
                                      'review_updated_at': self.timestamp})
             self._event(transaction, ref, case_id, user, 'status', from_status=previous,

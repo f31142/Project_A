@@ -38,6 +38,7 @@ from roi_analysis import build_measurement_summary, normalize_roi_bounds, summar
 
 import auth_ui
 import review_ui
+import report_ui
 import workflow_ui
 from permissions import REGISTER, REVIEW, can
 
@@ -845,6 +846,7 @@ def render_viewer(viewer_id):
     area_title = t("area_title_dicom", lang) if is_dicom else t("area_title_mock", lang)
     uploaded_slices = uploads_by_case.setdefault(viewer_id, {}) if use_mock else {}
     viewer_status = case_ui.displayed_status(case, {}, REVIEW_STATUSES)
+    saved_report = report_ui.load_report(current_user, viewer_id)
 
     if total_slices == 1:
         slice_number = 1
@@ -919,6 +921,8 @@ def render_viewer(viewer_id):
                 icon=":material/check:",
                 on_click=workflow_ui.set_review_status,
                 args=(viewer_id, "검토 완료"),
+                disabled=not report_ui.is_ready(saved_report, current_user, viewer_id),
+                help="요약 리포트를 먼저 저장하세요." if lang == LANG_KO else "Save the summary report first.",
             )
 
     if dicom_error:
@@ -1590,6 +1594,13 @@ def render_viewer(viewer_id):
         current_user, viewer_id, slice_number, slice_key, total_slices,
         section_heading("05", t("sec_05_title", lang), t("sec_05_desc", lang), "section-memo"),
         render_measurement_values, dicom_slices, uploaded_slices, case_images, MOCK_CT_DIR, lang,
+    )
+
+    report_ui.render_report(
+        current_user, viewer_id, viewer_status, saved_report, areas_cm2,
+        measurement.volume_ml if measurement is not None else None,
+        total_slices, dicom_slices[0].series_instance_uid if dicom_slices else None,
+        case_notes, lang,
     )
 
     quick_roi = summary.get("roi")
