@@ -111,6 +111,15 @@ STRINGS = {
         LANG_KO: "한 시리즈의 .dcm 파일을 여러 개 함께 선택할 수 있어요.",
         LANG_EN: "Select multiple .dcm files belonging to a single CT series.",
     },
+    "seg_dicom_file": {LANG_KO: "DICOM SEG 파일 (선택)", LANG_EN: "DICOM SEG file (optional)"},
+    "seg_dicom_help": {
+        LANG_KO: "위 CT 시리즈에 대응하는 BINARY 종양(Mass) SEG 파일 한 개를 선택하세요.",
+        LANG_EN: "Select one BINARY tumor (Mass) SEG file matching the CT series above.",
+    },
+    "seg_register_success": {
+        LANG_KO: "CT와 SEG의 정합을 확인하고 SEG도 저장했어요.",
+        LANG_EN: "Validated CT/SEG alignment and saved the SEG file.",
+    },
     "submit_register": {LANG_KO: "등록", LANG_EN: "Register"},
     "register_spinner": {
         LANG_KO: "CT 파일을 저장하고 시리즈를 확인하고 있어요…",

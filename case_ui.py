@@ -44,6 +44,7 @@ from case_store import (
     register_case,
 )
 from case_validation import DICOM_EXTENSIONS, validate_registration
+from seg_upload import resolve_seg_path, validate_seg_upload
 from dicom_ct import load_ct_series  # B 담당: CT 시리즈 읽기·검사
 from i18n import LANG_KO, label_case_name, label_exam, label_status, t
 
@@ -117,6 +118,15 @@ def _with_server_path(case, storage):
             case["image_ref"] = str(storage.path_for(storage_ref))
         except ValueError:
             pass  # 저장소 밖을 가리키는 잘못된 문서: 경로를 넘기지 않습니다.
+    if case.get("seg_storage_ref"):
+        case.pop("seg_ref", None)
+        try:
+            case["seg_ref"] = str(resolve_seg_path(
+                storage, storage_ref, case["seg_storage_ref"], APP_DIR
+            ))
+        except ValueError:
+            # Do not pass an unchecked path to the viewer.
+            pass
     return case
 
 
@@ -213,6 +223,12 @@ def render_register_form(cases, lang=LANG_KO):
             accept_multiple_files=True,
             help=t("ct_dicom_help", lang),
         )
+        seg_file = st.file_uploader(
+            t("seg_dicom_file", lang),
+            type=list(DICOM_EXTENSIONS),
+            accept_multiple_files=False,
+            help=t("seg_dicom_help", lang),
+        )
         assignee_uid = workflow_ui.reviewer_picker(user, lang, "d_register_reviewer")
         submitted = st.form_submit_button(t("submit_register", lang), type="primary")
 
@@ -230,6 +246,7 @@ def render_register_form(cases, lang=LANG_KO):
         return
 
     new_case_id, errors = validate_registration(case_id_input, cases, dicom_files)
+    errors += validate_seg_upload(seg_file)
     if errors:
         for error in errors:
             st.warning(error)
@@ -251,6 +268,7 @@ def render_register_form(cases, lang=LANG_KO):
                 created_by=user.uid,
                 inspect_series=inspect_ct_series,
                 assignee_uid=assignee_uid,
+                seg_file=seg_file,
             )
     except CaseAlreadyExistsError as error:
         st.warning(str(error))
@@ -272,6 +290,8 @@ def render_register_form(cases, lang=LANG_KO):
         file_count=saved["file_count"],
         total_mb=total_mb,
     )
+    if saved.get("seg_ref"):
+        summary += " " + t("seg_register_success", lang)
     if repository.is_persistent:
         st.success(t("register_success_persistent", lang, case_id=new_case_id, summary=summary))
     else:
