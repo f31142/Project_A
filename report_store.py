@@ -63,6 +63,7 @@ class ReportRepository:
             data = {
                 'case_id': case_id, 'text': text.strip(), 'measurement': metrics,
                 'note_count': note_count, 'author_uid': user.uid,
+                'review_revision': case.get('review_revision', 0),
                 'author_email': user.email, 'author_role': user.role,
                 'created_at': previous.get('created_at', self.workflow.timestamp) if previous else self.workflow.timestamp,
                 'updated_at': self.workflow.timestamp,

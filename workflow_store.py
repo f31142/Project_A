@@ -14,6 +14,14 @@ class WorkflowError(Exception):
     pass
 
 
+def report_ready(report, user, case_id, revision=0):
+    # Legacy reports and cases without a revision belong to the initial review.
+    return (isinstance(report, dict) and report.get('case_id') == case_id
+            and report.get('author_uid') == user.uid and report.get('author_role') == 'reviewer'
+            and report.get('review_revision', 0) == revision
+            and isinstance(report.get('text'), str) and bool(report['text'].strip()))
+
+
 def _valid_id(value):
     return isinstance(value, str) and bool(value) and '/' not in value and value not in ('.', '..')
 
@@ -86,7 +94,8 @@ class WorkflowRepository:
                 continue
             if self._scope(user, data):
                 visible[case_id] = dict(case, assignee_uid=data.get('assignee_uid'),
-                                        review_status=data.get('review_status', WAITING))
+                                        review_status=data.get('review_status', WAITING),
+                                        review_revision=data.get('review_revision', 0))
         return visible
 
     def reviewers(self, user):
@@ -133,14 +142,35 @@ class WorkflowRepository:
                 raise WorkflowError('Review status changed or transition is not allowed.')
             if target == DONE:
                 report = _read(ref.collection('review_reports').document('summary'), transaction)
-                if (not isinstance(report, dict) or report.get('case_id') != case_id
-                        or report.get('author_uid') != user.uid or report.get('author_role') != 'reviewer'
-                        or not isinstance(report.get('text'), str) or not report['text'].strip()):
+                if not report_ready(report, user, case_id, data.get('review_revision', 0)):
                     raise WorkflowError('Save the summary report before completing review.')
             transaction.update(ref, {'review_status': target, 'review_updated_by': user.uid,
                                      'review_updated_at': self.timestamp})
             self._event(transaction, ref, case_id, user, 'status', from_status=previous,
                         to_status=target, assignee_uid=data.get('assignee_uid'))
+        return self.transaction(operation)
+
+    def reopen(self, user, case_id):
+        """Explicitly cancel completion; do not let an old Start button reopen a case."""
+        def operation(transaction):
+            ref, data, _ = self.require_case(user, case_id, REVIEW, transaction)
+            if data.get('review_status') != DONE:
+                raise WorkflowError('Only a completed review can be reopened.')
+            revision = data.get('review_revision', 0)
+            if type(revision) is not int or revision < 0:
+                raise WorkflowError('Invalid review revision.')
+            reports = ref.collection('review_reports')
+            previous = _read(reports.document('summary'), transaction)
+            # Preserve the completed report before the next review overwrites summary.
+            if previous is not None:
+                transaction.create(reports.document(f'revision_{revision}'), previous)
+            transaction.update(ref, {'review_status': IN_PROGRESS,
+                                     'review_revision': revision + 1,
+                                     'review_updated_by': user.uid,
+                                     'review_updated_at': self.timestamp})
+            self._event(transaction, ref, case_id, user, 'status', from_status=DONE,
+                        to_status=IN_PROGRESS, assignee_uid=data.get('assignee_uid'),
+                        review_revision=revision + 1, action='reopen')
         return self.transaction(operation)
 
     def history(self, user, case_id):
