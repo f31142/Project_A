@@ -3,6 +3,7 @@ from copy import deepcopy
 from uuid import uuid4
 
 from permissions import REVIEW, VIEW, can
+from workflow_store import WorkflowRepository, WorkflowError
 
 
 class ReviewStoreError(Exception):
@@ -45,9 +46,10 @@ def build_note(user, case_id, current_slice, text, measurement=None):
 
 
 class ReviewRepository:
-    def __init__(self, db, server_timestamp):
+    def __init__(self, db, server_timestamp, workflow=None):
         self.db = db
         self.server_timestamp = server_timestamp
+        self.workflow = workflow or WorkflowRepository(db, server_timestamp)
 
     def _collection(self, case_id):
         _check_case_id(case_id)
@@ -57,8 +59,13 @@ class ReviewRepository:
         data = build_note(user, case_id, current_slice, text, measurement)
         data['created_at'] = self.server_timestamp
         note_id = uuid4().hex
+        def operation(transaction):
+            self.workflow.require_case(user, case_id, REVIEW, transaction)
+            transaction.create(self._collection(case_id).document(note_id), data)
         try:
-            self._collection(case_id).document(note_id).create(data, timeout=10)
+            self.workflow.transaction(operation)
+        except WorkflowError as error:
+            raise ReviewStoreError(str(error)) from None
         except Exception:
             raise ReviewStoreError('Could not confirm note save. Check the saved list before retrying.') from None
         return note_id
@@ -68,6 +75,7 @@ class ReviewRepository:
             raise ReviewStoreError('View permission required.')
         _check_case_id(case_id)
         try:
+            self.workflow.require_case(user, case_id, VIEW)
             snapshots = self._collection(case_id).order_by('created_at').stream(timeout=10)
             return [dict(snapshot.to_dict(), note_id=snapshot.id) for snapshot in snapshots]
         except Exception:
