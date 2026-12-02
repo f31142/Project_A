@@ -46,7 +46,7 @@ def reviewer_picker(user, lang, key, current=None, directory=None):
 def render_assignment(user, case, lang):
     case_id = case['case_id']
     directory = EmailDirectory()
-    # 이미 접근 권한이 확인된 케이스만 조회한다. 등록자와 배정자도 이메일로 표시한다.
+    # 이미 접근 권한이 확인된 케이스만 조회한다. 등록자와 검토자를 이메일로 표시한다.
     try:
         _, details, _ = repository().require_case(user, case_id)
     except Exception:
@@ -57,8 +57,6 @@ def render_assignment(user, case, lang):
         st.caption(('등록자: ' if lang == 'ko' else 'Registrar: ') + directory.label(details['created_by'], lang))
     st.caption(('검토 담당자: ' if lang == 'ko' else 'Assigned reviewer: ') +
                (directory.label(assigned, lang) if assigned else ('미배정' if lang == 'ko' else 'Unassigned')))
-    if details.get('assigned_by'):
-        st.caption(('배정자: ' if lang == 'ko' else 'Assigned by: ') + directory.label(details['assigned_by'], lang))
     if not can(user, REGISTER) or details.get('review_status', WAITING) != WAITING:
         return
     with st.popover('검토 담당자 배정' if lang == 'ko' else 'Assign reviewer'):
@@ -84,6 +82,16 @@ def set_review_status(case_id, status):
         st.session_state['d_workflow_error'] = '검토 상태 변경을 확인하지 못했습니다. 현재 상태를 확인해 주세요. / Status change not confirmed.'
 
 
+def reopen_review(case_id):
+    actor = auth_ui.require_permission(REVIEW)
+    if actor is None:
+        return
+    try:
+        repository().reopen(actor, case_id)
+    except Exception:
+        st.session_state['d_workflow_error'] = '검토 완료 취소를 확인하지 못했습니다. 현재 상태를 확인해 주세요. / Reopen not confirmed.'
+
+
 def render_history(user, case_id, lang):
     from i18n import label_status
     with st.expander('검토 상태 및 배정 이력' if lang == 'ko' else 'Review and assignment history'):
@@ -98,6 +106,8 @@ def render_history(user, case_id, lang):
         for event in reversed(events):
             if event.get('event') == 'status':
                 text = f"{label_status(event['from_status'], lang)} → {label_status(event['to_status'], lang)}"
+                if event.get('action') == 'reopen':
+                    text += ' (검토 완료 취소)' if lang == 'ko' else ' (Reopened)'
             else:
                 text = ('담당자 배정: ' if lang == 'ko' else 'Assigned: ') + directory.label(event.get('assignee_uid'), lang)
             st.text(text)

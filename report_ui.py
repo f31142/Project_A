@@ -5,7 +5,7 @@ import auth_ui
 from permissions import REVIEW, can
 from report_store import make_report_repository, measurement_snapshot
 from user_display import EmailDirectory
-from workflow_store import IN_PROGRESS
+from workflow_store import IN_PROGRESS, report_ready
 
 
 @st.cache_resource(show_spinner=False)
@@ -21,14 +21,12 @@ def load_report(user, case_id):
         return False
 
 
-def is_ready(report, user, case_id):
-    return (isinstance(report, dict) and report.get('case_id') == case_id
-            and report.get('author_uid') == user.uid and report.get('author_role') == 'reviewer'
-            and isinstance(report.get('text'), str) and bool(report['text'].strip()))
+def is_ready(report, user, case_id, revision=0):
+    return report_ready(report, user, case_id, revision)
 
 
 def render_report(user, case_id, status, report, areas_cm2, volume_ml,
-                  total_slices, series_uid, notes, lang):
+                  total_slices, series_uid, notes, lang, revision=0):
     def loc(ko, en):
         return ko if lang == 'ko' else en
 
@@ -63,6 +61,8 @@ def render_report(user, case_id, status, report, areas_cm2, volume_ml,
             st.info(loc('저장된 요약 리포트가 없습니다.', 'No saved summary report.'))
         if not can(user, REVIEW) or status != IN_PROGRESS:
             return
+        if saved and saved.get('review_revision', 0) != revision:
+            st.info(loc('이전 검토 리포트입니다. 재검토 후 다시 저장해야 완료할 수 있습니다.', 'Previous review report. Save it again after re-review to complete.'))
         st.caption(loc('저장하면 현재 측정 결과와 메모 개수를 함께 기록합니다. 미측정 항목은 —로 표시합니다.', 'Saving records current measurements and note count. Unavailable measurements are shown as —.'))
         with st.form(f'd_report_form_{case_id}'):
             text = st.text_area(loc('종합 검토 소견', 'Overall review findings'), value=saved.get('text', '') if saved else '', max_chars=4000, key=f'd_report_text_{case_id}')

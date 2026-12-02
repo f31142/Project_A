@@ -921,9 +921,17 @@ def render_viewer(viewer_id):
                 icon=":material/check:",
                 on_click=workflow_ui.set_review_status,
                 args=(viewer_id, "검토 완료"),
-                disabled=not report_ui.is_ready(saved_report, current_user, viewer_id),
+                disabled=not report_ui.is_ready(saved_report, current_user, viewer_id, case.get('review_revision', 0)),
                 help="요약 리포트를 먼저 저장하세요." if lang == LANG_KO else "Save the summary report first.",
             )
+        elif can(current_user, REVIEW) and viewer_status == "검토 완료":
+            with st.popover("검토 완료 취소" if lang == LANG_KO else "Reopen review"):
+                st.caption("기존 기록은 유지되며 다시 검토 중으로 변경됩니다." if lang == LANG_KO else "Existing records are retained and review resumes.")
+                st.button(
+                    "취소하고 재검토" if lang == LANG_KO else "Confirm reopen",
+                    key=f"reopen_review_{viewer_id}",
+                    on_click=workflow_ui.reopen_review, args=(viewer_id,),
+                )
 
     if dicom_error:
         if registered_ct:
@@ -1600,7 +1608,7 @@ def render_viewer(viewer_id):
         current_user, viewer_id, viewer_status, saved_report, areas_cm2,
         measurement.volume_ml if measurement is not None else None,
         total_slices, dicom_slices[0].series_instance_uid if dicom_slices else None,
-        case_notes, lang,
+        case_notes, lang, revision=case.get('review_revision', 0),
     )
 
     quick_roi = summary.get("roi")
