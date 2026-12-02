@@ -76,6 +76,8 @@ class WorkflowRepository:
     def require_case(self, user, case_id, permission=VIEW, transaction=None):
         self._actor(user, permission, transaction)
         ref, data, stored = self._case(case_id, transaction)
+        if data.get('deletion_token'):
+            raise WorkflowError('Case deletion is pending.')
         if not self._scope(user, data):
             raise WorkflowError('Case is not assigned to this reviewer.')
         return ref, data, stored
@@ -91,6 +93,10 @@ class WorkflowRepository:
                 continue
             # A stale cache must not display a demo in place of a real case (or vice versa).
             if stored != (case.get('source') == 'stored'):
+                continue
+            if data.get('deletion_token'):
+                if can(user, REGISTER):
+                    visible[case_id] = dict(case, deletion_pending=True)
                 continue
             if self._scope(user, data):
                 visible[case_id] = dict(case, assignee_uid=data.get('assignee_uid'),
@@ -118,6 +124,8 @@ class WorkflowRepository:
         def operation(transaction):
             self.validate_reviewer(user, uid, transaction)
             ref, data, stored = self._case(case_id, transaction)
+            if data.get('deletion_token'):
+                raise WorkflowError('Case deletion is pending.')
             status = data.get('review_status', WAITING)
             if status != WAITING:
                 raise WorkflowError('Assignment can change only while review is waiting.')
