@@ -38,6 +38,7 @@ from roi_analysis import build_measurement_summary, normalize_roi_bounds, summar
 
 import auth_ui
 import review_ui
+import workflow_ui
 from permissions import REGISTER, REVIEW, can
 
 APP_DIR = Path(__file__).resolve().parent
@@ -286,7 +287,9 @@ initial_cases = {
 # A 담당(case_ui.py): Firestore에 등록된 케이스와 위 모의 케이스를 합쳐 읽습니다.
 import case_ui  # noqa: E402
 
-cases = case_ui.load_cases(initial_cases)
+cases = workflow_ui.visible_cases(current_user, case_ui.load_cases(initial_cases))
+if st.session_state.pop("d_workflow_error", None):
+    st.error("검토 상태 변경을 확인하지 못했습니다. 현재 상태를 확인해 주세요. / Status change not confirmed.")
 
 mock_ct_images = {
     "HCC_004": {
@@ -300,15 +303,9 @@ mock_measurements = {
     "HCC_004": TumorMeasurement(areas_mm2={34: 2960, 41: 3190, 50: 1570}, volume_ml=154.8),
 }
 
-review_statuses = st.session_state.setdefault("review_statuses", {})
+review_statuses = {}  # Firestore 상태를 사용하고 세션 상태는 덮어쓰지 않습니다.
 uploads_by_case = st.session_state.setdefault("uploaded_ct_images", {})
 roi_by_slice = st.session_state.setdefault("roi_by_slice", {})
-
-
-def set_review_status(case_id, status):
-    if auth_ui.require_permission(REVIEW) is None:
-        return
-    st.session_state["review_statuses"][case_id] = status
 
 
 def open_viewer(case_id):
@@ -702,6 +699,8 @@ def render_case_list():
     lang = current_lang()
     render_app_bar(has_selected=bool(cases))
     case_ui.render_storage_notice(lang=lang)
+    if not cases and can(current_user, REVIEW):
+        st.info("배정된 케이스가 없습니다. 등록자에게 배정을 요청해 주세요." if lang == LANG_KO else "No assigned cases. Ask a registrar to assign a case.")
 
     def _status_of(case):
         return case_ui.displayed_status(case, review_statuses, REVIEW_STATUSES)
@@ -809,6 +808,7 @@ def render_case_list():
             f"<div><dt>{escape(info['volume_label'])}</dt><dd{volume_class}>{escape(volume_text)}</dd></div>"
             "</dl>"
         )
+        workflow_ui.render_assignment(current_user, case, lang)
         if ct_error and registered_ct:
             st.warning(ct_error)
         st.button(
@@ -846,7 +846,7 @@ def render_viewer(viewer_id):
     )
     area_title = t("area_title_dicom", lang) if is_dicom else t("area_title_mock", lang)
     uploaded_slices = uploads_by_case.setdefault(viewer_id, {}) if use_mock else {}
-    viewer_status = review_statuses.get(viewer_id, "검토 대기")
+    viewer_status = case_ui.displayed_status(case, {}, REVIEW_STATUSES)
 
     if total_slices == 1:
         slice_number = 1
@@ -910,7 +910,7 @@ def render_viewer(viewer_id):
                 key=f"start_review_{viewer_id}",
                 type="primary",
                 icon=":material/play_arrow:",
-                on_click=set_review_status,
+                on_click=workflow_ui.set_review_status,
                 args=(viewer_id, "검토 중"),
             )
         elif can(current_user, REVIEW) and viewer_status == "검토 중":
@@ -919,7 +919,7 @@ def render_viewer(viewer_id):
                 key=f"complete_review_{viewer_id}",
                 type="primary",
                 icon=":material/check:",
-                on_click=set_review_status,
+                on_click=workflow_ui.set_review_status,
                 args=(viewer_id, "검토 완료"),
             )
 
@@ -1586,6 +1586,8 @@ def render_viewer(viewer_id):
             ):
                 render_measurement_values(selected, lang=lang)
 
+    workflow_ui.render_history(current_user, viewer_id, lang)
+
     case_notes = review_ui.render_review_notes(
         current_user, viewer_id, slice_number, slice_key, total_slices,
         section_heading("05", t("sec_05_title", lang), t("sec_05_desc", lang), "section-memo"),
@@ -1638,4 +1640,5 @@ viewer_case_id = st.session_state.get("viewer_case_id")
 if viewer_case_id in cases:
     render_viewer(viewer_case_id)
 else:
+    st.session_state.pop("viewer_case_id", None)
     render_case_list()
