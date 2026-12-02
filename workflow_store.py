@@ -7,7 +7,7 @@ WAITING = '검토 대기'
 IN_PROGRESS = '검토 중'
 DONE = '검토 완료'
 NEXT_STATUS = {WAITING: IN_PROGRESS, IN_PROGRESS: DONE}
-DEMO_IDS = frozenset({'HCC_004', 'HCC_012', 'HCC_018', 'demo:HCC_001'})
+DEMO_IDS = frozenset({'HCC_004', 'demo:HCC_001'})
 
 
 class WorkflowError(Exception):

@@ -278,7 +278,9 @@ def reset_slice_roi(roi_key):
     st.session_state[rev_key] = st.session_state.get(rev_key, 0) + 1
 
 
-initial_cases = {}
+initial_cases = {
+    "HCC_004": {"exam": "치료 전 CT", "slice_count": 79},
+}
 
 # A 담당(case_ui.py): Firestore에 등록된 케이스와 위 모의 케이스를 합쳐 읽습니다.
 import case_ui  # noqa: E402
