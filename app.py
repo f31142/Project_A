@@ -36,6 +36,13 @@ from i18n import (
 )
 from roi_analysis import build_measurement_summary, normalize_roi_bounds, summarize_roi
 
+import auth_ui
+import review_ui
+import report_ui
+import processing_ui
+import workflow_ui
+from permissions import REGISTER, REVIEW, can
+
 APP_DIR = Path(__file__).resolve().parent
 MOCK_CT_DIR = APP_DIR / "assets" / "mock_ct"
 CT_PREVIEW_TILE_SIZE = 256
@@ -137,6 +144,8 @@ def _sync_language():
 
 st.set_page_config(page_title=t("app_title", current_lang()), layout="wide")
 st.html("<style>" + (APP_DIR / "assets" / "app.css").read_text(encoding="utf-8") + "</style>")
+current_user = auth_ui.require_login()
+
 ct_viewport_component = st.components.v2.component(
     "ct_viewport",
     html=(
@@ -262,6 +271,8 @@ def select_roi_by_drag(source, key, *, saved_bounds=None):
 
 
 def reset_slice_roi(roi_key):
+    if auth_ui.require_permission(REVIEW) is None:
+        return
     st.session_state.setdefault("roi_by_slice", {}).pop(roi_key, None)
     st.session_state.pop(f"roi_x_{roi_key}", None)
     st.session_state.pop(f"roi_y_{roi_key}", None)
@@ -269,37 +280,23 @@ def reset_slice_roi(roi_key):
     st.session_state[rev_key] = st.session_state.get(rev_key, 0) + 1
 
 
-initial_cases = {
-    "HCC_004": {"exam": "치료 전 CT", "slice_count": 79},
-    "HCC_012": {"exam": "치료 후 CT", "slice_count": 86},
-    "HCC_018": {"exam": "치료 전 CT", "slice_count": 72},
-}
+initial_cases = {}
 
 # A 담당(case_ui.py): Firestore에 등록된 케이스와 위 모의 케이스를 합쳐 읽습니다.
 import case_ui  # noqa: E402
+import case_delete_ui  # noqa: E402
 
-cases = case_ui.load_cases(initial_cases)
+cases = workflow_ui.visible_cases(current_user, case_ui.load_cases(initial_cases))
+if st.session_state.pop("d_workflow_error", None):
+    st.error("검토 상태 변경을 확인하지 못했습니다. 현재 상태를 확인해 주세요. / Status change not confirmed.")
 
-mock_ct_images = {
-    "HCC_004": {
-        34: "slice_034.png",
-        41: "slice_041.png",
-        50: "slice_050.png",
-    },
-}
+mock_ct_images = {}
 
-mock_measurements = {
-    "HCC_004": TumorMeasurement(areas_mm2={34: 2960, 41: 3190, 50: 1570}, volume_ml=154.8),
-}
+mock_measurements = {}
 
-review_statuses = st.session_state.setdefault("review_statuses", {})
+review_statuses = {}  # Firestore 상태를 사용하고 세션 상태는 덮어쓰지 않습니다.
 uploads_by_case = st.session_state.setdefault("uploaded_ct_images", {})
-notes_by_case = st.session_state.setdefault("review_notes", {})
 roi_by_slice = st.session_state.setdefault("roi_by_slice", {})
-
-
-def set_review_status(case_id, status):
-    st.session_state["review_statuses"][case_id] = status
 
 
 def open_viewer(case_id):
@@ -387,6 +384,8 @@ def render_app_bar(case_name=None, *, has_selected=True):
             on_change=_sync_language,
             label_visibility="collapsed",
         )
+
+    auth_ui.render_account(current_user, lang)
 
 
 def render_floating_dock(mode: str, *, has_selected: bool = False):
@@ -691,6 +690,9 @@ def render_case_list():
     lang = current_lang()
     render_app_bar(has_selected=bool(cases))
     case_ui.render_storage_notice(lang=lang)
+    case_delete_ui.render_result(lang)
+    if not cases and can(current_user, REVIEW):
+        st.info("배정된 케이스가 없습니다. 등록자에게 배정을 요청해 주세요." if lang == LANG_KO else "No assigned cases. Ask a registrar to assign a case.")
 
     def _status_of(case):
         return case_ui.displayed_status(case, review_statuses, REVIEW_STATUSES)
@@ -713,12 +715,13 @@ def render_case_list():
         f"{inline_stats}"
         "</div>"
     )
-    with action_col.container(horizontal=True, horizontal_alignment="right"):
-        with st.popover(t("register_case", lang), icon=":material/add:"):
-            case_ui.render_register_form(cases, lang=lang)
+    if can(current_user, REGISTER):
+        with action_col.container(horizontal=True, horizontal_alignment="right"):
+            with st.popover(t("register_case", lang), icon=":material/add:"):
+                case_ui.render_register_form(cases, lang=lang)
 
     card_previews = {
-        cid: build_case_preview_info(cid, case_obj, lang)
+        cid: ({} if case_obj.get("deletion_pending") else build_case_preview_info(cid, case_obj, lang))
         for cid, case_obj in cases.items()
     }
 
@@ -748,6 +751,11 @@ def render_case_list():
 
         selected_id = selected_case["케이스 ID"]
         case = cases[selected_id]
+        if case.get("deletion_pending"):
+            st.subheader(selected_id)
+            case_delete_ui.render_delete(current_user, case, lang)
+            render_floating_dock("list", has_selected=False)
+            return
         display_name = escape(label_case_name(case, lang))
         info = card_previews[selected_id]
         slice_count = info["slice_count"]
@@ -797,6 +805,8 @@ def render_case_list():
             f"<div><dt>{escape(info['volume_label'])}</dt><dd{volume_class}>{escape(volume_text)}</dd></div>"
             "</dl>"
         )
+        workflow_ui.render_assignment(current_user, case, lang)
+        case_delete_ui.render_delete(current_user, case, lang)
         if ct_error and registered_ct:
             st.warning(ct_error)
         st.button(
@@ -834,8 +844,8 @@ def render_viewer(viewer_id):
     )
     area_title = t("area_title_dicom", lang) if is_dicom else t("area_title_mock", lang)
     uploaded_slices = uploads_by_case.setdefault(viewer_id, {}) if use_mock else {}
-    case_notes = notes_by_case.setdefault(viewer_id, [])
-    viewer_status = review_statuses.get(viewer_id, "검토 대기")
+    viewer_status = case_ui.displayed_status(case, {}, REVIEW_STATUSES)
+    saved_report = report_ui.load_report(current_user, viewer_id)
 
     if total_slices == 1:
         slice_number = 1
@@ -871,13 +881,13 @@ def render_viewer(viewer_id):
             width="stretch",
         )
 
-        if use_mock:
+        if use_mock and can(current_user, REGISTER):
             with st.popover(t("attach_png", lang), icon=":material/attach_file:"):
                 with st.form(f"attach_ct_{viewer_id}_{slice_number}", clear_on_submit=True):
                     png_file = st.file_uploader(t("mock_ct_png", lang), type=["png"])
                     attach_clicked = st.form_submit_button(t("attach_submit", lang), type="primary")
 
-                if attach_clicked:
+                if attach_clicked and auth_ui.require_permission(REGISTER) is not None:
                     if png_file is None:
                         st.warning(t("attach_warning", lang))
                     else:
@@ -893,24 +903,34 @@ def render_viewer(viewer_id):
                                 t("attach_success", lang, case_id=viewer_id, slice_number=slice_number)
                             )
 
-        if viewer_status == "검토 대기":
+        if can(current_user, REVIEW) and viewer_status == "검토 대기":
             st.button(
                 t("start_review", lang),
                 key=f"start_review_{viewer_id}",
                 type="primary",
                 icon=":material/play_arrow:",
-                on_click=set_review_status,
+                on_click=workflow_ui.set_review_status,
                 args=(viewer_id, "검토 중"),
             )
-        elif viewer_status == "검토 중":
+        elif can(current_user, REVIEW) and viewer_status == "검토 중":
             st.button(
                 t("complete_review", lang),
                 key=f"complete_review_{viewer_id}",
                 type="primary",
                 icon=":material/check:",
-                on_click=set_review_status,
+                on_click=workflow_ui.set_review_status,
                 args=(viewer_id, "검토 완료"),
+                disabled=not report_ui.is_ready(saved_report, current_user, viewer_id, case.get('review_revision', 0)),
+                help="요약 리포트를 먼저 저장하세요." if lang == LANG_KO else "Save the summary report first.",
             )
+        elif can(current_user, REVIEW) and viewer_status == "검토 완료":
+            with st.popover("검토 완료 취소" if lang == LANG_KO else "Reopen review"):
+                st.caption("기존 기록은 유지되며 다시 검토 중으로 변경됩니다." if lang == LANG_KO else "Existing records are retained and review resumes.")
+                st.button(
+                    "취소하고 재검토" if lang == LANG_KO else "Confirm reopen",
+                    key=f"reopen_review_{viewer_id}",
+                    on_click=workflow_ui.reopen_review, args=(viewer_id,),
+                )
 
     if dicom_error:
         if registered_ct:
@@ -1277,6 +1297,7 @@ def render_viewer(viewer_id):
                 result = None
                 factor = 1.0
                 param_badge = ""
+                processing_parameters = {}
 
                 if method == "밝기 보정":
                     brightness_key = f"brightness_{viewer_id}"
@@ -1292,6 +1313,7 @@ def render_viewer(viewer_id):
                     scaled = original.astype(np.float32) * factor
                     result = np.clip(scaled, 0, 255).astype(np.uint8)
                     param_badge = f"×{factor:.1f}"
+                    processing_parameters = {"factor": factor}
                     st.html(f'<span class="caption">{escape(t("brightness_hint", lang))}</span>')
                     st.button(
                         t("brightness_reset", lang),
@@ -1306,14 +1328,17 @@ def render_viewer(viewer_id):
                     clip_val = st.slider(t("clahe_clip", lang), 1.0, 5.0, 2.0, 0.1)
                     tile_val = st.select_slider(t("clahe_tile", lang), options=[4, 8, 16], value=8)
                     param_badge = f"{clip_val:.1f} · {tile_val}×{tile_val}"
+                    processing_parameters = {"clip_limit": clip_val, "tile_size": tile_val}
 
                 elif method == "양방향 필터":
                     sigma_val = st.slider(t("bilateral_sigma", lang), 1, 150, 50)
                     param_badge = f"σ {sigma_val}"
+                    processing_parameters = {"sigma": sigma_val}
 
                 elif method == "Canny 경계 검출":
                     low_t, high_t = st.slider(t("canny_thresh", lang), 0, 255, (50, 150))
                     param_badge = f"{low_t}–{high_t}"
+                    processing_parameters = {"low_threshold": low_t, "high_threshold": high_t}
 
                 elif method == "2D 연결 성분 분석":
                     st.caption(t("cc_caption", lang))
@@ -1342,6 +1367,12 @@ def render_viewer(viewer_id):
                         result_caption += f'<span class="mono is-accent">{escape(param_badge)}</span>'
                     st.html(f'<div class="tile-caption">{result_caption}</div>')
 
+            processing_ui.render_save(
+                current_user, case, viewer_status, ct_slice, slice_number, method,
+                processing_parameters, original_bytes, result, lang,
+            )
+        processing_ui.render_history(current_user, case, lang)
+
     with st.container(border=True, key="card_roi", gap="medium"):
         with st.container(horizontal=True, vertical_alignment="center"):
             st.html(
@@ -1356,8 +1387,8 @@ def render_viewer(viewer_id):
             roi_enabled = st.toggle(
                 t("toggle_roi", lang),
                 key=f"show_roi_{viewer_id}",
-                disabled=original_bytes is None,
-            )
+                disabled=original_bytes is None or not can(current_user, REVIEW),
+            ) and can(current_user, REVIEW)
 
         saved_bounds = roi_by_slice.get(roi_key)
         bounds = saved_bounds
@@ -1421,7 +1452,7 @@ def render_viewer(viewer_id):
             bounds = normalize_roi_bounds(raw_bounds, width, height)
             if raw_bounds is None:
                 bounds = saved_bounds
-            elif bounds is not None:
+            elif bounds is not None and can(current_user, REVIEW):
                 roi_by_slice[roi_key] = bounds
 
             if mode == "영상에서 드래그":
@@ -1554,9 +1585,10 @@ def render_viewer(viewer_id):
                 key=f"select_measurement_{viewer_id}",
                 type="primary" if selected_by_case.get(viewer_id) is None else "secondary",
                 icon=":material/bookmark_added:" if selected_by_case.get(viewer_id) is not None else ":material/bookmark_add:",
-                disabled=original_bytes is None or not has_values,
+                disabled=original_bytes is None or not has_values or not can(current_user, REVIEW),
             ):
-                selected_by_case[viewer_id] = deepcopy(summary)
+                if auth_ui.require_permission(REVIEW) is not None:
+                    selected_by_case[viewer_id] = deepcopy(summary)
 
         render_measurement_values(summary, lang=lang)
         if original_bytes is None:
@@ -1574,68 +1606,20 @@ def render_viewer(viewer_id):
             ):
                 render_measurement_values(selected, lang=lang)
 
-    with st.container(border=True, key="card_memo", gap="medium"):
-        with st.container(horizontal=True, vertical_alignment="center"):
-            st.html(
-                section_heading(
-                    "05",
-                    t("sec_05_title", lang),
-                    t("sec_05_desc", lang),
-                    "section-memo",
-                ),
-                width="stretch",
-            )
-            note_count_slot = st.empty()
+    workflow_ui.render_history(current_user, viewer_id, lang)
 
-        compose_column, notes_column = st.columns(2, gap="large")
+    case_notes = review_ui.render_review_notes(
+        current_user, viewer_id, slice_number, slice_key, total_slices,
+        section_heading("05", t("sec_05_title", lang), t("sec_05_desc", lang), "section-memo"),
+        render_measurement_values, dicom_slices, uploaded_slices, case_images, MOCK_CT_DIR, lang,
+    )
 
-        with compose_column:
-            st.html(
-                '<div class="memo-head">'
-                f'<span class="caption">{escape(t("memo_content_label", lang))}</span>'
-                f'<span class="slice-tag">{escape(t("memo_slice_tag", lang, slice_number=slice_number))}</span>'
-                "</div>"
-            )
-            with st.form(f"review_note_{viewer_id}", clear_on_submit=True, border=False):
-                note = st.text_area(
-                    t("memo_content_label", lang),
-                    placeholder=t("memo_placeholder", lang),
-                    height=104,
-                    label_visibility="collapsed",
-                )
-                submitted = st.form_submit_button(t("memo_submit", lang), type="primary")
-
-            if submitted:
-                note = note.strip()
-                if note:
-                    case_notes.append({"slice_number": slice_number, "text": note})
-                    st.success(t("memo_saved", lang))
-                else:
-                    st.warning(t("memo_empty_warning", lang))
-
-        note_count_slot.html(
-            f'<span class="memo-count-pill">{escape(t("memo_count", lang, count=len(case_notes)))}</span>',
-            width="content",
-        )
-
-        with notes_column:
-            if case_notes:
-                items = "".join(
-                    "<li>"
-                    f'<span class="memo-slice">{escape(t("memo_slice_badge", lang, slice_number=saved_note["slice_number"]))}</span>'
-                    f'<span class="memo-text">{escape(saved_note["text"])}</span>'
-                    "</li>"
-                    for saved_note in reversed(case_notes)
-                )
-                st.html(f'<ol class="memo-list">{items}</ol>')
-                st.html(f'<span class="caption">{escape(t("memo_order_caption", lang))}</span>')
-            else:
-                st.html(
-                    '<div class="empty">'
-                    f'<span class="empty-title">{escape(t("memo_empty_title", lang))}</span>'
-                    f'<span class="empty-desc">{escape(t("memo_empty_desc", lang))}</span>'
-                    "</div>"
-                )
+    report_ui.render_report(
+        current_user, viewer_id, viewer_status, saved_report, areas_cm2,
+        measurement.volume_ml if measurement is not None else None,
+        total_slices, dicom_slices[0].series_instance_uid if dicom_slices else None,
+        case_notes, lang, revision=case.get('review_revision', 0),
+    )
 
     quick_roi = summary.get("roi")
     if quick_roi is not None:
@@ -1650,7 +1634,9 @@ def render_viewer(viewer_id):
             f'<div class="quick-roi-line is-empty">{escape(t("quick_roi_empty", lang))}</div>'
         )
 
-    if case_notes:
+    if case_notes is None:
+        quick_memo_html = '<span class="caption">' + ("검토 기록 조회 실패" if lang == LANG_KO else "Could not load review notes") + "</span>"
+    elif case_notes:
         recent_items = "".join(
             "<li>"
             f'<span class="quick-memo-tag">#{saved_note["slice_number"]}</span>'
@@ -1678,7 +1664,8 @@ def render_viewer(viewer_id):
 
 
 viewer_case_id = st.session_state.get("viewer_case_id")
-if viewer_case_id in cases:
+if viewer_case_id in cases and not cases[viewer_case_id].get("deletion_pending"):
     render_viewer(viewer_case_id)
 else:
+    st.session_state.pop("viewer_case_id", None)
     render_case_list()

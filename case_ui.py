@@ -20,6 +20,10 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from auth_ui import require_permission
+import workflow_ui
+from permissions import REGISTER
+
 from case_list import (
     ALL_STATUSES,
     SOURCE_DEMO,
@@ -40,6 +44,7 @@ from case_store import (
     register_case,
 )
 from case_validation import DICOM_EXTENSIONS, validate_registration
+from seg_upload import resolve_seg_path, validate_seg_upload
 from dicom_ct import load_ct_series  # B 담당: CT 시리즈 읽기·검사
 from i18n import LANG_KO, label_case_name, label_exam, label_status, t
 
@@ -83,7 +88,14 @@ def _file_storage(root):
 
 def _connect():
     """(케이스 정보 저장소, CT 파일 저장소, 연결 오류 문구)를 돌려줍니다."""
-    root = _secret_section("storage").get("root") or os.environ.get("CASE_STORAGE_ROOT") or DEFAULT_STORAGE_ROOT
+    if os.name == "nt":
+        root = DEFAULT_STORAGE_ROOT
+    else:
+        root = (
+        _secret_section("storage").get("root")
+        or os.environ.get("CASE_STORAGE_ROOT")
+        or DEFAULT_STORAGE_ROOT
+    )
     storage = _file_storage(str(root))
 
     if not _secret_section("firebase"):
@@ -113,38 +125,16 @@ def _with_server_path(case, storage):
             case["image_ref"] = str(storage.path_for(storage_ref))
         except ValueError:
             pass  # 저장소 밖을 가리키는 잘못된 문서: 경로를 넘기지 않습니다.
+    if case.get("seg_storage_ref"):
+        case.pop("seg_ref", None)
+        try:
+            case["seg_ref"] = str(resolve_seg_path(
+                storage, storage_ref, case["seg_storage_ref"], APP_DIR
+            ))
+        except ValueError:
+            # Do not pass an unchecked path to the viewer.
+            pass
     return case
-
-
-def _load_synthetic_hcc_001():
-    directory = APP_DIR / "assets" / "synthetic_ct" / "HCC_001"
-    ct_directory = directory / "ct"
-    seg_path = directory / "seg.dcm"
-    if not ct_directory.is_dir() or not seg_path.is_file():
-        return None
-
-    try:
-        metadata = loads((directory / "case.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(metadata, dict) or metadata.get("synthetic") is not True:
-        return None
-    series_uid = metadata.get("series_uid")
-    if not isinstance(series_uid, str) or not series_uid:
-        return None
-
-    # A separate key keeps test measurements and notes apart from a registered HCC_001.
-    case = case_record("demo:HCC_001", metadata, SOURCE_DEMO)
-    case.update(
-        display_name="HCC_001 (AI 생성 테스트용 이미지)",
-        exam="치료 전 CT · 합성 실험용",
-        image_ref=str(ct_directory),
-        seg_ref=str(seg_path),
-        series_uid=series_uid,
-        synthetic=True,
-    )
-    return case
-
 
 # ---------------------------------------------------------------------------
 # app.py가 부르는 함수
@@ -166,9 +156,6 @@ def load_cases(demo_cases):
     st.session_state[KEY_LOAD_ERROR] = error
 
     cases = merge_cases(stored_docs, demo_cases)
-    synthetic_case = _load_synthetic_hcc_001()
-    if synthetic_case is not None:
-        cases[synthetic_case["case_id"]] = synthetic_case
     for case in cases.values():
         _with_server_path(case, storage)
     return dict(sorted(cases.items(), key=lambda entry: case_display_name(entry[1])))
@@ -190,6 +177,9 @@ def render_register_form(cases, lang=LANG_KO):
 
     성공하면 cases에 새 레코드를 넣어 같은 화면의 목록에 바로 보이게 합니다.
     """
+    user = require_permission(REGISTER)
+    if user is None:
+        return
     with st.form("register_case"):
         case_id_input = st.text_input(
             t("register_new_id", lang),
@@ -206,20 +196,38 @@ def render_register_form(cases, lang=LANG_KO):
             accept_multiple_files=True,
             help=t("ct_dicom_help", lang),
         )
+        seg_file = st.file_uploader(
+            t("seg_dicom_file", lang),
+            type=list(DICOM_EXTENSIONS),
+            accept_multiple_files=False,
+            help=t("seg_dicom_help", lang),
+        )
+        assignee_uid = workflow_ui.reviewer_picker(user, lang, "d_register_reviewer")
         submitted = st.form_submit_button(t("submit_register", lang), type="primary")
 
     if not submitted:
         return
 
+    user = require_permission(REGISTER)
+    if user is None:
+        return
+
+    try:
+        workflow_ui.repository().validate_reviewer(user, assignee_uid)
+    except Exception:
+        st.warning("활성 검토자를 선택해 주세요. / Select an active reviewer.")
+        return
+
     new_case_id, errors = validate_registration(case_id_input, cases, dicom_files)
+    errors += validate_seg_upload(seg_file)
     if errors:
         for error in errors:
             st.warning(error)
         return
 
     repository, storage, connect_error = _connect()
-    if repository is None:
-        st.error(t("storage_not_connected", lang, error=connect_error))
+    if repository is None or not repository.is_persistent:
+        st.error(t("storage_not_connected", lang, error=connect_error or "Firestore required"))
         return
 
     try:
@@ -230,7 +238,10 @@ def render_register_form(cases, lang=LANG_KO):
                 new_case_id,
                 exam_type,
                 dicom_files,
+                created_by=user.uid,
                 inspect_series=inspect_ct_series,
+                assignee_uid=assignee_uid,
+                seg_file=seg_file,
             )
     except CaseAlreadyExistsError as error:
         st.warning(str(error))
@@ -243,6 +254,7 @@ def render_register_form(cases, lang=LANG_KO):
         return
 
     cases[new_case_id] = _with_server_path(case_record(new_case_id, saved, SOURCE_STORED), storage)
+    cases[new_case_id]["assignee_uid"] = saved["assignee_uid"]
     total_mb = saved["total_bytes"] / (1024 * 1024)
     summary = t(
         "register_summary",
@@ -251,6 +263,8 @@ def render_register_form(cases, lang=LANG_KO):
         file_count=saved["file_count"],
         total_mb=total_mb,
     )
+    if saved.get("seg_ref"):
+        summary += " " + t("seg_register_success", lang)
     if repository.is_persistent:
         st.success(t("register_success_persistent", lang, case_id=new_case_id, summary=summary))
     else:
@@ -296,7 +310,8 @@ def _render_case_card(row, case, preview_meta, *, is_selected, lang, on_open_vie
     badge_html = f'<span class="badge badge-{badge_cls}">{escape(label_status(status, lang))}</span>'
 
     preview_url = preview_meta.get("preview_url")
-    tag_text = preview_meta.get("tag")
+    tag_text = (("삭제 중" if lang == LANG_KO else "Deletion pending")
+                if case.get("deletion_pending") else preview_meta.get("tag"))
     tag_html = f'<span class="case-card-tag">{escape(tag_text)}</span>' if tag_text else ""
 
     if preview_url:
@@ -358,7 +373,7 @@ def _render_case_card(row, case, preview_meta, *, is_selected, lang, on_open_vie
                     on_click=_select_case,
                     args=(case_id,),
                 )
-            if on_open_viewer is not None:
+            if on_open_viewer is not None and not case.get("deletion_pending"):
                 st.button(
                     t("card_open_viewer", lang),
                     key=f"card_open_btn_{safe_key}",
@@ -381,7 +396,7 @@ def render_case_table(
 ):
     """검색창·상태 필터·카드/표 전환·새로고침·케이스 목록·개수 안내를 그립니다.
 
-    review_statuses: 이 세션에서 바꾼 검토 상태 {case_id: status} (D 연결 전 시연용)
+    review_statuses: 상태 덮어쓰기 옵션. D 연동 후에는 빈 dict를 전달해 Firestore 상태를 표시합니다.
     statuses: 화면이 아는 검토 상태 목록 / status_marks: {상태: 표시 기호}
     고른 행을 app.py 요약 카드가 쓰던 형식의 dict로 돌려줍니다. 표가 비면 None입니다.
         {"케이스 ID", "검사 종류", "단면 수", "검토 상태"}
