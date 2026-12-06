@@ -4,10 +4,11 @@ from io import BytesIO
 from PIL import Image
 import streamlit as st
 
+from connected_components import component_color
 import auth_ui
 import case_ui
 import workflow_ui
-from i18n import label_method
+from i18n import label_method, t
 from permissions import REVIEW, can
 from processing_store import METHODS, ProcessingRepository
 from user_display import EmailDirectory
@@ -19,6 +20,20 @@ def repository():
     if error:
         raise RuntimeError(error)
     return ProcessingRepository(workflow_ui.repository(), storage)
+
+
+def render_component_areas(regions, lang):
+    rows = []
+    for region in regions:
+        color = "#%02x%02x%02x" % component_color(region.label)
+        name = t("cc_region", lang, number=region.label)
+        area = (f"{region.area_mm2:,.2f} mm²" if region.area_mm2 is not None
+                else t("mask_pixel_count", lang, count=region.pixel_count))
+        rows.append(
+            f'<li style="--region-color:{color}"><span class="cc-region-name">'
+            f'<i aria-hidden="true"></i>{name}</span><strong>{area}</strong></li>'
+        )
+    st.html(f'<ul class="cc-regions" aria-label="{t("cc_areas", lang)}">{"".join(rows)}</ul>')
 
 
 def render_save(user, case, status, ct_slice, slice_number, method, parameters,

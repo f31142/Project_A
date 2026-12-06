@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from connected_components import measure_connected_components
+from connected_components import component_color, measure_connected_components, overlay_components
 
 
 def test_two_rectangles_match_their_labels_and_physical_areas():
@@ -58,3 +58,30 @@ def test_pixel_count_is_available_without_usable_spacing(spacing):
 def test_rejects_non_slice_or_non_binary_input(mask):
     with pytest.raises(ValueError, match="마스크"):
         measure_connected_components(mask)
+
+
+def test_overlay_matches_region_colors_and_preserves_the_original_and_background():
+    original = np.full((8, 10, 3), 80, dtype=np.uint8)
+    mask = np.zeros(original.shape[:2], dtype=bool)
+    mask[1:5, 1:5] = True
+    mask[4, 7] = True
+    labels, _ = measure_connected_components(mask)
+    result = overlay_components(original, labels)
+
+    inside_color = component_color(labels[2, 2])
+    other_color = component_color(labels[4, 7])
+    assert inside_color != other_color
+    np.testing.assert_array_equal(result[1, 1], inside_color)
+    np.testing.assert_array_equal(result[4, 7], other_color)
+    np.testing.assert_allclose(result[2, 2], 0.45 * 80 + 0.55 * np.array(inside_color), atol=1)
+    np.testing.assert_array_equal(result[~mask], original[~mask])
+    assert np.all(original == 80)
+
+
+def test_overlay_supports_more_regions_than_the_initial_palette():
+    mask = np.array([[1, 0] * 6], dtype=np.uint8)
+    labels, regions = measure_connected_components(mask)
+    result = overlay_components(np.zeros((1, 12, 3), dtype=np.uint8), labels)
+    colors = [component_color(region.label) for region in regions]
+    assert len(set(colors)) == 6
+    np.testing.assert_array_equal(result[0, ::2], colors)

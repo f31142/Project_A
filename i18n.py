@@ -62,7 +62,7 @@ PROCESSING_METHOD_CAPTIONS = {
         LANG_EN: "Highlights sharp intensity transitions as edges.",
     },
     "2D 연결 성분 분석": {
-        LANG_KO: "현재 단면의 종양 SEG를 사용해 영역별 면적을 계산할 예정이에요.",
+        LANG_KO: "SEG에서 서로 떨어진 영역의 면적을 계산해요.",
         LANG_EN: "Separates disconnected tumor components to inspect areas.",
     },
 }
@@ -456,9 +456,12 @@ STRINGS = {
     "bilateral_sigma": {LANG_KO: "밝기 차이 허용 정도", LANG_EN: "Intensity Sigma"},
     "canny_thresh": {LANG_KO: "경계 임계값", LANG_EN: "Edge Threshold"},
     "cc_caption": {
-        LANG_KO: "현재 단면의 종양 SEG를 사용해 영역별 면적을 계산할 예정이에요.",
-        LANG_EN: "Computes per-component areas using the active tumor SEG mask.",
+        LANG_KO: "같은 색은 이 단면에서 서로 이어진 영역이에요. 대각선으로 닿은 픽셀도 포함해요.",
+        LANG_EN: "Each color marks a connected region on this slice, including pixels that touch diagonally.",
     },
+    "cc_region": {LANG_KO: "영역 {number}", LANG_EN: "Region {number}"},
+    "cc_count": {LANG_KO: "영역 {count}개", LANG_EN: "Regions: {count}"},
+    "cc_areas": {LANG_KO: "영역별 면적", LANG_EN: "Area by region"},
     "tile_original": {
         LANG_KO: "원본 · 단면 {slice_number}",
         LANG_EN: "Original · Slice {slice_number}",

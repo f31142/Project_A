@@ -1,3 +1,4 @@
+from colorsys import hsv_to_rgb
 from dataclasses import dataclass
 
 import cv2
@@ -9,6 +10,33 @@ class ComponentArea:
     label: int
     pixel_count: int
     area_mm2: float | None
+
+
+def component_color(label: int) -> tuple[int, int, int]:
+    """단면의 영역 번호를 CT 오버레이와 범례가 공유하는 RGB 색으로 바꿉니다."""
+    palette = ((45, 212, 191), (255, 174, 76), (126, 177, 255), (236, 138, 195))
+    if 1 <= label <= len(palette):
+        return palette[label - 1]
+    # 영역이 많아도 처음 네 색을 반복하지 않도록 색상환을 나누어 씁니다.
+    hue = (label * 0.61803398875) % 1.0
+    return tuple(round(255 * channel) for channel in hsv_to_rgb(hue, 0.55, 0.98))
+
+
+def overlay_components(original: np.ndarray, labels: np.ndarray) -> np.ndarray:
+    """같은 격자의 RGB CT에 영역 내부는 반투명하게, 테두리는 원색으로 표시합니다."""
+    if original.shape != (*labels.shape, 3) or labels.ndim != 2:
+        raise ValueError("CT와 SEG 단면의 가로·세로 크기가 일치해야 해요.")
+    colors = [(0, 0, 0)] + [component_color(i) for i in range(1, int(labels.max()) + 1)]
+    color_map = np.asarray(colors, dtype=np.uint8)[labels]
+    foreground = labels > 0
+    interior = cv2.erode(foreground.astype(np.uint8), np.ones((3, 3), np.uint8),
+                         borderType=cv2.BORDER_CONSTANT, borderValue=0).astype(bool)
+    overlay = original.copy()
+    blended = cv2.addWeighted(original, 0.45, color_map, 0.55, 0)
+    overlay[interior] = blended[interior]
+    border = foreground & ~interior
+    overlay[border] = color_map[border]
+    return overlay
 
 
 def measure_connected_components(

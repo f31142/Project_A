@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 from PIL import Image, ImageDraw
 
+from connected_components import measure_connected_components, overlay_components
 from ct_analysis import TumorMeasurement, build_analysis_slices, measure_tumor
 from ct_case import has_case_ct_reference, load_case_ct, load_case_seg
 from dicom_ct import (
@@ -1297,6 +1298,8 @@ def render_viewer(viewer_id):
                     original = np.array(image.convert("RGB"))
 
                 result = None
+                regions = []
+                empty_message = t("tile_empty", lang)
                 factor = 1.0
                 param_badge = ""
                 processing_parameters = {}
@@ -1344,7 +1347,15 @@ def render_viewer(viewer_id):
 
                 elif method == "2D 연결 성분 분석":
                     st.caption(t("cc_caption", lang))
-                    param_badge = "2D CC"
+                    empty_message = seg_error or t(
+                        "no_seg_connected" if seg_source is None else "no_seg_this_slice", lang
+                    )
+                    if tumor_mask is not None:
+                        labels, regions = measure_connected_components(tumor_mask, ct_slice.pixel_spacing_mm)
+                        if regions:
+                            result = overlay_components(original, labels)
+                            param_badge = t("cc_count", lang, count=len(regions))
+                            processing_parameters = {"connectivity": 8}
 
             with images_column:
                 original_column, result_column = st.columns(2, gap="medium")
@@ -1361,13 +1372,15 @@ def render_viewer(viewer_id):
                         f'<span>{escape(t("tile_result", lang, method=method_label, slice_number=slice_number))}</span>'
                     )
                     if result is None:
-                        st.html(f'<div class="tile-empty">{escape(t("tile_empty", lang))}</div>')
+                        st.html(f'<div class="tile-empty">{escape(empty_message)}</div>')
                         if param_badge:
                             result_caption += f'<span class="tile-pill">{escape(param_badge)}</span>'
                     else:
-                        st.image(result, width="stretch")
+                        st.image(result, width="stretch", output_format="PNG" if regions else "auto")
                         result_caption += f'<span class="mono is-accent">{escape(param_badge)}</span>'
                     st.html(f'<div class="tile-caption">{result_caption}</div>')
+                    if regions:
+                        processing_ui.render_component_areas(regions, lang)
 
             processing_ui.render_save(
                 current_user, case, viewer_status, ct_slice, slice_number, method,
