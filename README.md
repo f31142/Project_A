@@ -123,6 +123,8 @@ cases[case_id] = {
 
 ## LiteMedSAM 로딩 확인
 
+본 프로젝트는 bowang-lab의 사전학습 모델 LiteMedSAM을 추가 학습 없이 사용합니다. 검토자가 간 CT 단면에서 관심 부위를 드래그하면 모델이 해당 영역의 윤곽을 추정하고, 참고 SEG가 있으면 두 결과를 비교합니다.
+
 프로젝트 폴더에 `models` 폴더를 만들고, [공식 LiteMedSAM 가중치](https://raw.githubusercontent.com/bowang-lab/MedSAMSlicer/14c756fdd8ec49af17b083f07deae482c1013f6b/MedSAMLite/Resources/server_essentials/medsam_interface/models/classic/medsam_lite.pth)를 `models/lite_medsam.pth`로 저장합니다. 가중치 파일은 Git에서 제외됩니다.
 
 ```bash
