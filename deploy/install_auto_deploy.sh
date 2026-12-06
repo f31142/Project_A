@@ -28,18 +28,36 @@ if [ "$BRANCH" != "main" ]; then
   exit 1
 fi
 
-# 지금 떠 있는 Streamlit의 --server.* 옵션(포트, 주소 등)은 그대로 이어 씁니다.
-EXTRA_ARGS=""
+# 지금 떠 있는 Streamlit을 어떤 Python으로, 어떤 옵션(포트, 주소 등)으로 켰는지 읽어
+# 그대로 이어 씁니다. 예: /home/ubuntu/venv-project-a/bin/python -m streamlit run app.py --server.port 8080
 OLD_PIDS="$(pgrep -u "$RUN_USER" -f 'streamlit run' || true)"
+OLD_PYTHON=""
+EXTRA_ARGS=""
 for pid in $OLD_PIDS; do
-  args="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -E '^--server\.' | tr '\n' ' ' || true)"
-  if [ -n "$args" ]; then EXTRA_ARGS="$args"; break; fi
+  argv=()
+  mapfile -d '' -t argv < "/proc/$pid/cmdline" 2>/dev/null || continue
+  for i in "${!argv[@]}"; do
+    [ "${argv[$i]}" = "run" ] || continue
+    EXTRA_ARGS="${argv[*]:$((i + 2))}"   # 'run app.py' 뒤의 옵션 전부(값 포함)
+    case "${argv[0]}" in
+      /*/python*) OLD_PYTHON="${argv[0]}" ;;
+      /*/streamlit) OLD_PYTHON="$(dirname "${argv[0]}")/python" ;;
+    esac
+    break 2
+  done
 done
 [ -n "$EXTRA_ARGS" ] && echo "기존 실행 옵션 유지: $EXTRA_ARGS"
 
-# 실행 명령: 저장소에 .venv가 있으면 그걸, 없으면 README의 uv 명령을 씁니다.
-if [ -x "$REPO_DIR/.venv/bin/python" ]; then
-  EXEC_START="$REPO_DIR/.venv/bin/python -B -m streamlit run app.py $EXTRA_ARGS"
+# 실행 명령: 지금 앱을 켠 Python > 저장소의 .venv > README의 uv 명령 순서로 씁니다.
+APP_PYTHON=""
+if [ -n "$OLD_PYTHON" ] && as_user "'$OLD_PYTHON' -c 'import streamlit'" >/dev/null 2>&1; then
+  APP_PYTHON="$OLD_PYTHON"
+elif [ -x "$REPO_DIR/.venv/bin/python" ]; then
+  APP_PYTHON="$REPO_DIR/.venv/bin/python"
+fi
+
+if [ -n "$APP_PYTHON" ]; then
+  EXEC_START="$APP_PYTHON -B -m streamlit run app.py $EXTRA_ARGS"
 else
   UV_BIN="$(as_user 'command -v uv' || true)"
   if [ -z "$UV_BIN" ]; then
@@ -81,6 +99,7 @@ Type=oneshot
 User=$RUN_USER
 WorkingDirectory=$REPO_DIR
 Environment=HOME=$RUN_HOME
+Environment=APP_PYTHON=$APP_PYTHON
 ExecStart=$REPO_DIR/deploy/auto_deploy.sh
 EOF
 

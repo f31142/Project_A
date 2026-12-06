@@ -37,11 +37,12 @@ fi
 echo "배포: ${OLD:0:7} -> ${NEW:0:7}"
 git log --oneline "$OLD..$NEW"
 
-# venv로 실행 중이면 requirements.txt가 바뀌었을 때 라이브러리를 설치합니다.
-# uv run --with-requirements로 실행 중이면 재시작할 때 uv가 알아서 설치합니다.
-if git diff --name-only "$OLD" "$NEW" | grep -qx 'requirements.txt' && [ -x .venv/bin/pip ]; then
+# venv로 실행 중이면(APP_PYTHON, 설치 스크립트가 넣어 줌) requirements.txt가 바뀌었을 때
+# 라이브러리를 설치합니다. uv run --with-requirements로 실행 중이면 재시작할 때 uv가 알아서 설치합니다.
+APP_PYTHON="${APP_PYTHON:-}"
+if git diff --name-only "$OLD" "$NEW" | grep -qx 'requirements.txt' && [ -n "$APP_PYTHON" ]; then
   echo "requirements.txt가 바뀌어 라이브러리를 설치합니다."
-  .venv/bin/pip install --quiet --no-cache-dir -r requirements.txt
+  "$APP_PYTHON" -m pip install --quiet --no-cache-dir -r requirements.txt
 fi
 
 sudo -n /usr/bin/systemctl restart "$SERVICE"
