@@ -1,4 +1,6 @@
 # LiteMedSAM (Python 3.12)
+numpy>=1.26,<3
+opencv-python-headless==4.13.0.92
 torch==2.8.0
 torchvision==0.23.0
 timm==1.0.22

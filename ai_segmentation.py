@@ -2,6 +2,10 @@
 
 from pathlib import Path
 
+import numpy as np
+
+from roi_analysis import normalize_roi_bounds
+
 
 DEFAULT_CHECKPOINT = Path(__file__).resolve().parent / "models" / "lite_medsam.pth"
 
@@ -56,6 +60,58 @@ def load_litemedsam(checkpoint_path: str | Path = DEFAULT_CHECKPOINT):
     model.load_state_dict(weights, strict=True)
     model.requires_grad_(False)
     return model.eval()
+
+
+def predict_slice_mask(
+    model, gray: np.ndarray, bounds: tuple[float, float, float, float]
+) -> np.ndarray:
+    """CT 단면과 드래그한 ROI를 받아 원본 크기의 불리언 마스크를 반환합니다.
+
+    gray는 뷰어에서 윤곽을 그리기 전의 2차원 흑백 영상(uint8)입니다.
+    bounds는 뷰어와 같은 (x0, x1, y0, y1) 순서이며 오른쪽·아래쪽 끝은 제외합니다.
+    """
+    gray = np.asarray(gray)
+    if gray.ndim != 2 or gray.size == 0 or gray.dtype != np.uint8:
+        raise ValueError("CT 한 장의 표시용 흑백 픽셀(uint8)이 필요해요.")
+
+    height, width = gray.shape
+    coordinates = np.asarray(bounds)
+    if (
+        coordinates.shape != (4,)
+        or coordinates.dtype.kind not in "iuf"
+        or not np.isfinite(coordinates).all()
+    ):
+        raise ValueError("ROI에는 유한한 숫자 좌표 네 개가 필요해요.")
+    roi = normalize_roi_bounds(coordinates, width, height)
+    if roi is None:
+        raise ValueError("영상 안에서 가로와 세로가 있는 ROI를 선택해 주세요.")
+    left, right, top, bottom = roi
+
+    import cv2
+    import torch
+
+    # 긴 변을 모델 입력 크기(256)에 맞추고, 밝기를 0~1로 정규화합니다.
+    scale = model.image_encoder.img_size / max(height, width)
+    new_height = max(1, int(height * scale + 0.5))
+    new_width = max(1, int(width * scale + 0.5))
+    resized = cv2.resize(gray, (new_width, new_height), interpolation=cv2.INTER_AREA)
+    pixels = resized.astype(np.float32)
+    pixels -= pixels.min()
+    pixels /= max(float(pixels.max()), 1.0)
+    image = torch.from_numpy(pixels).unsqueeze(0).expand(3, -1, -1)
+
+    # 모델은 (왼쪽, 위, 오른쪽, 아래) 순서의 꼭짓점을 축소된 영상 좌표로 받습니다.
+    scale_x, scale_y = new_width / width, new_height / height
+    box = [left * scale_x, top * scale_y, right * scale_x, bottom * scale_y]
+    sample = {
+        "image": image.to(model.device),
+        "boxes": torch.tensor([box], dtype=torch.float32, device=model.device),
+        "original_size": (height, width),
+    }
+    # Sam이 오른쪽·아래에 여백을 붙이고, 추론 후 여백을 제거해 원본 크기로 복원합니다.
+    with torch.inference_mode():
+        prediction = model([sample], multimask_output=False)[0]
+    return prediction["masks"][0, 0].cpu().numpy()
 
 
 if __name__ == "__main__":
