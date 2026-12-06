@@ -128,3 +128,23 @@ cases[case_id] = {
 ```bash
 uv run --no-project --managed-python --python 3.12 --with-requirements requirements.txt --with pytest python -B -m pytest -q
 ```
+
+## JCloud 자동 배포
+
+GitHub `main`에 PR을 머지하면 1분 안에 JCloud 서버가 새 코드를 받아 앱을 재시작합니다. 서버가 1분마다 `git fetch`로 새 커밋이 있는지 확인하고, 있으면 바뀐 부분만 받아 옵니다. GitHub에 SSH 키를 등록할 필요는 없습니다.
+
+서버의 저장소 폴더(`main` 브랜치)에서 한 번만 설치합니다.
+
+```bash
+sudo bash deploy/install_auto_deploy.sh
+```
+
+설치하면 앱이 systemd 서비스 `project-a`로 등록되어 재부팅 후에도 자동으로 뜹니다. 기존에 직접 띄워 둔 Streamlit은 종료되고, 포트 같은 `--server.*` 옵션은 그대로 이어 씁니다.
+
+| 확인할 것 | 명령 |
+| --- | --- |
+| 앱 상태 | `systemctl status project-a` |
+| 자동 배포 기록 | `journalctl -u project-a-deploy -n 30` |
+| 다음 확인 시각 | `systemctl list-timers project-a-deploy` |
+
+서버 폴더에 커밋하지 않은 수정이 있거나 `main`이 아닌 브랜치면 배포를 건너뛰고 기록에 이유를 남깁니다. `.streamlit/secrets.toml`은 저장소에 없으므로 새 키가 필요하면 서버에서 직접 추가합니다.
