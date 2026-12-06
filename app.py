@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 
 from ct_analysis import TumorMeasurement, build_analysis_slices, measure_tumor
 from ct_case import has_case_ct_reference, load_case_ct, load_case_seg
+from processing_clahe import apply_clahe_rgb
 from dicom_ct import (
     CT_PREVIEW_COLUMNS,
     DicomReadError,
@@ -1327,6 +1328,7 @@ def render_viewer(viewer_id):
                 elif method == "CLAHE 대비 보정":
                     clip_val = st.slider(t("clahe_clip", lang), 1.0, 5.0, 2.0, 0.1)
                     tile_val = st.select_slider(t("clahe_tile", lang), options=[4, 8, 16], value=8)
+                    result = apply_clahe_rgb(original, clip_val, tile_val)
                     param_badge = f"{clip_val:.1f} · {tile_val}×{tile_val}"
                     processing_parameters = {"clip_limit": clip_val, "tile_size": tile_val}
 
