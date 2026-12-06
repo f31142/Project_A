@@ -33,11 +33,27 @@ def screen(monkeypatch):
     mask = np.zeros((12, 16), dtype=bool)
     mask[2:9, 3:10] = True
     predict = Mock(return_value=mask)
-    monkeypatch.setattr(ui, "_model", lambda: object())
+    monkeypatch.setattr(ui, "_model", lambda path: object())
     monkeypatch.setattr(ui, "predict_slice_mask", predict)
     reviewer = User("demo", "", REVIEWER)
     monkeypatch.setattr(ui.auth_ui, "require_permission", lambda p: reviewer if p == REVIEW else None)
     return AppTest.from_function(roi_screen), predict
+
+
+def test_model_is_loaded_once_per_configured_checkpoint(monkeypatch, tmp_path):
+    loader = Mock(side_effect=lambda path: object())
+    monkeypatch.setattr(ui, "load_litemedsam", loader)
+    first = tmp_path / "first.pth"
+    second = tmp_path / "second.pth"
+    ui._model.clear()
+    try:
+        model = ui._model(first)
+        assert ui._model(first) is model
+        loader.assert_called_once_with(first)
+        assert ui._model(second) is not model
+        assert loader.call_count == 2
+    finally:
+        ui._model.clear()
 
 
 @pytest.mark.parametrize(("field", "value"), [

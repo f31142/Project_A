@@ -1,5 +1,6 @@
 """간 CT 단면 분석에 사용할 사전학습 LiteMedSAM을 불러옵니다."""
 
+from os import getenv
 from pathlib import Path
 
 import numpy as np
@@ -7,7 +8,16 @@ import numpy as np
 from roi_analysis import normalize_roi_bounds
 
 
-DEFAULT_CHECKPOINT = Path(__file__).resolve().parent / "models" / "lite_medsam.pth"
+APP_DIR = Path(__file__).resolve().parent
+DEFAULT_CHECKPOINT = APP_DIR / "models" / "lite_medsam.pth"
+
+
+def configured_checkpoint() -> Path:
+    """상대 경로는 앱 폴더를 기준으로 해 CLI와 systemd에서 같은 파일을 엽니다."""
+    configured = getenv("LITEMEDSAM_CHECKPOINT", "").strip()
+    if not configured:
+        return DEFAULT_CHECKPOINT
+    return APP_DIR / Path(configured).expanduser()
 
 
 def measure_mask_area(mask: np.ndarray, pixel_spacing_mm=None) -> tuple[int, float | None]:
@@ -53,9 +63,9 @@ def dice_score(mask: np.ndarray, reference: np.ndarray) -> float | None:
     return 2 * overlap / total
 
 
-def load_litemedsam(checkpoint_path: str | Path = DEFAULT_CHECKPOINT):
+def load_litemedsam(checkpoint_path: str | Path | None = None):
     """공식 가중치를 적용한 CPU 모델을 추론 모드로 반환합니다."""
-    checkpoint_path = Path(checkpoint_path)
+    checkpoint_path = configured_checkpoint() if checkpoint_path is None else Path(checkpoint_path)
     if not checkpoint_path.is_file():
         raise FileNotFoundError(
             f"LiteMedSAM 가중치를 찾을 수 없어요: {checkpoint_path}\n"

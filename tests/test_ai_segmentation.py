@@ -3,13 +3,27 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from ai_segmentation import DEFAULT_CHECKPOINT, load_litemedsam, predict_slice_mask
+from ai_segmentation import DEFAULT_CHECKPOINT, configured_checkpoint, load_litemedsam, predict_slice_mask
 
 
 @pytest.fixture
 def torch_runtime():
     pytest.importorskip("cv2")
     return pytest.importorskip("torch")
+
+
+def test_checkpoint_configuration_is_independent_of_working_directory(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("LITEMEDSAM_CHECKPOINT", raising=False)
+    assert configured_checkpoint() == DEFAULT_CHECKPOINT
+    monkeypatch.setenv("LITEMEDSAM_CHECKPOINT", "models/lite_medsam.pth")
+    assert configured_checkpoint() == DEFAULT_CHECKPOINT
+    missing = tmp_path / "missing.pth"
+    monkeypatch.setenv("LITEMEDSAM_CHECKPOINT", str(missing))
+    assert configured_checkpoint() == missing
+    with pytest.raises(FileNotFoundError) as error:
+        load_litemedsam()
+    assert str(missing) in str(error.value)
 
 
 @pytest.mark.parametrize(("shape", "bounds", "resized_shape", "expected_box"), [
@@ -50,7 +64,7 @@ def test_requires_nonempty_display_pixels(gray):
 
 
 def test_official_weights_return_mask_without_seg(torch_runtime):
-    if not DEFAULT_CHECKPOINT.is_file():
+    if not configured_checkpoint().is_file():
         pytest.skip("로컬 LiteMedSAM 가중치가 필요합니다.")
     pytest.importorskip("segment_anything")
     pytest.importorskip("timm")

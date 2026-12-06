@@ -1,13 +1,15 @@
 """선택한 CT 단면에서 LiteMedSAM을 실행하고 추정 윤곽을 표시합니다."""
 
 from hashlib import sha256
+from pathlib import Path
 from pickle import UnpicklingError
 
 import streamlit as st
 
 import auth_ui
 from ai_segmentation import (
-    dice_score, load_litemedsam, measure_mask_area, predict_slice_mask, reference_region_for_roi,
+    configured_checkpoint, dice_score, load_litemedsam, measure_mask_area, predict_slice_mask,
+    reference_region_for_roi,
 )
 from dicom_ct import render_ct_contour_png
 from i18n import t
@@ -17,9 +19,9 @@ RESULT_KEY = "ai_slice_result"
 AI_CONTOUR_COLOR = "#FFB347"
 
 
-@st.cache_resource(show_spinner=False)
-def _model():
-    return load_litemedsam()
+@st.cache_resource(show_spinner=False, max_entries=1)
+def _model(checkpoint_path: Path):
+    return load_litemedsam(checkpoint_path)
 
 
 def render_ai_contour(
@@ -45,7 +47,8 @@ def render_ai_contour(
         st.session_state.pop(RESULT_KEY, None)
         try:
             with st.spinner(t("ai_contour_running", lang)):
-                mask = predict_slice_mask(_model(), gray, bounds)
+                model = _model(configured_checkpoint())
+                mask = predict_slice_mask(model, gray, bounds)
         except FileNotFoundError:
             st.warning(t("ai_contour_weights_missing", lang))
             return

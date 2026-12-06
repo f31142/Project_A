@@ -172,3 +172,27 @@ sudo bash deploy/install_auto_deploy.sh
 | 다음 확인 시각 | `systemctl list-timers project-a-deploy` |
 
 서버 폴더에 커밋하지 않은 수정이 있거나 `main`이 아닌 브랜치면 배포를 건너뛰고 기록에 이유를 남깁니다. `.streamlit/secrets.toml`은 저장소에 없으므로 새 키가 필요하면 서버에서 직접 추가합니다.
+
+### JCloud에서 LiteMedSAM 켜기
+
+서버의 저장소 폴더에서 앱 실행 계정으로 CPU용 패키지를 설치합니다. 아래는 Python 3.12와 uv를 사용하는 예시입니다. `requirements-ai.txt`가 바뀌면 두 번째 명령을 다시 실행합니다.
+
+```bash
+test -x .venv/bin/python || uv venv --managed-python --python 3.12 --seed .venv
+uv pip install --python .venv/bin/python --torch-backend cpu -r requirements.txt -r requirements-ai.txt
+```
+
+위 **LiteMedSAM 로딩 확인**에 링크한 공식 가중치를 서버에 한 번 저장합니다. 기본 위치는 저장소의 `models/lite_medsam.pth`입니다. 영구 디스크를 쓰려면 다음 예시의 경로를 실제 파일 위치로 바꿔 로딩을 확인합니다.
+
+```bash
+LITEMEDSAM_CHECKPOINT=/srv/project-a/models/lite_medsam.pth .venv/bin/python -B ai_segmentation.py
+```
+
+기존 서비스가 `uv run`으로 실행 중이면 위의 자동 배포 설치 명령을 한 번 다시 실행해 새 `.venv`를 사용하도록 합니다. 가중치가 기본 위치 밖에 있으면 `sudo systemctl edit project-a`로 다음 두 줄을 추가합니다.
+
+```ini
+[Service]
+Environment="LITEMEDSAM_CHECKPOINT=/srv/project-a/models/lite_medsam.pth"
+```
+
+`sudo systemctl restart project-a` 후 배포 주소에서 검토자로 로그인해 **뷰어 열기 → 관심 영역(ROI) 분석 → 분석 열기 → 영역 드래그 → AI 윤곽 추정**을 확인합니다. 모델은 첫 추론 때 메모리에 올라가고 같은 프로세스에서 재사용됩니다. 같은 경로의 가중치를 교체하면 서비스를 재시작합니다. 파일이 없으면 AI 버튼을 눌렀을 때 안내가 표시되며 CT 조회와 ROI 분석은 계속 사용할 수 있습니다.

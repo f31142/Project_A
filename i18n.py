@@ -395,8 +395,8 @@ STRINGS = {
         LANG_EN: "The estimated mask is empty. Adjust the selection and try again.",
     },
     "ai_contour_weights_missing": {
-        LANG_KO: "모델 가중치가 필요해요. README를 참고해 models/lite_medsam.pth를 준비해 주세요.",
-        LANG_EN: "Model weights are missing. Follow the README to set up models/lite_medsam.pth.",
+        LANG_KO: "모델 가중치를 찾지 못했어요. 서버의 LITEMEDSAM_CHECKPOINT 설정이나 기본 파일 models/lite_medsam.pth를 확인해 주세요. CT 검토는 계속할 수 있어요.",
+        LANG_EN: "Model weights were not found. Check LITEMEDSAM_CHECKPOINT on the server or the default file models/lite_medsam.pth. You can continue reviewing the CT.",
     },
     "ai_contour_deps_missing": {
         LANG_KO: "AI 실행 패키지가 필요해요. README의 AI 기능 포함 명령으로 앱을 실행해 주세요.",
