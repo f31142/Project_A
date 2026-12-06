@@ -36,6 +36,7 @@ from i18n import (
 )
 from roi_analysis import build_measurement_summary, normalize_roi_bounds, summarize_roi
 
+import ai_segmentation_ui
 import auth_ui
 import review_ui
 import report_ui
@@ -273,6 +274,7 @@ def select_roi_by_drag(source, key, *, saved_bounds=None):
 def reset_slice_roi(roi_key):
     if auth_ui.require_permission(REVIEW) is None:
         return
+    st.session_state.pop(ai_segmentation_ui.RESULT_KEY, None)
     st.session_state.setdefault("roi_by_slice", {}).pop(roi_key, None)
     st.session_state.pop(f"roi_x_{roi_key}", None)
     st.session_state.pop(f"roi_y_{roi_key}", None)
@@ -1405,7 +1407,8 @@ def render_viewer(viewer_id):
             st.session_state.setdefault(mode_key, ROI_MODES[0])
             active_mode = st.session_state.get(mode_key) or ROI_MODES[0]
 
-            with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
+            roi_controls = st.container(horizontal=True, vertical_alignment="center", gap="medium")
+            with roi_controls:
                 st.segmented_control(
                     t("roi_mode_label", lang),
                     ROI_MODES,
@@ -1476,6 +1479,11 @@ def render_viewer(viewer_id):
                 stats_column.html(
                     f'<div class="notice is-warning">{escape(t("roi_min_warning", lang))}</div>'
                 )
+            with stats_column:
+                ai_mask = ai_segmentation_ui.render_ai_contour(
+                    roi_controls, roi_key=roi_key, bounds=bounds, gray=gray,
+                    original_bytes=original_bytes, slice_number=slice_number, lang=lang,
+                )
         if original_bytes is not None and bounds is not None:
             spacing = ct_slice.pixel_spacing_mm if ct_slice else None
             roi, counts = summarize_roi(gray, bounds, spacing)
@@ -1533,7 +1541,8 @@ def render_viewer(viewer_id):
                     third_label = t("roi_kpi_pixels", lang)
                     third_val = f'{pixel_count:,}<span class="roi-kpi-unit">px</span>'
 
-                with stats_column.container(border=True, key="card_histogram", gap="small"):
+                histogram_parent = st if ai_mask is not None else stats_column
+                with histogram_parent.container(border=True, key="card_histogram", gap="small"):
                     st.html(
                         '<div class="roi-kpi-grid">'
                         '<div class="roi-kpi-cell">'

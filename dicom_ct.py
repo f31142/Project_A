@@ -10,6 +10,7 @@ from pydicom.errors import InvalidDicomError
 from pydicom.pixels import apply_modality_lut
 
 CT_PREVIEW_COLUMNS = 8
+SEG_CONTOUR_COLOR = "#5CE7C4"
 
 
 class DicomReadError(ValueError):
@@ -154,7 +155,9 @@ def render_ct_png(path: Path) -> bytes:
     return buffer.getvalue()
 
 
-def _draw_tumor_contour(image: Image.Image, mask: np.ndarray) -> Image.Image:
+def _draw_tumor_contour(
+    image: Image.Image, mask: np.ndarray, *, color: str = SEG_CONTOUR_COLOR
+) -> Image.Image:
     if mask.shape != (image.height, image.width):
         raise DicomReadError("종양 마스크와 CT 영상의 크기가 달라요.")
 
@@ -164,14 +167,16 @@ def _draw_tumor_contour(image: Image.Image, mask: np.ndarray) -> Image.Image:
     interior = interior.crop((2, 2, image.width + 2, image.height + 2))
     outline = ImageChops.subtract(mask_image, interior)
     result = image.convert("RGB")
-    result.paste("#5CE7C4", mask=outline)
+    result.paste(color, mask=outline)
     return result
 
 
-def render_ct_contour_png(image_bytes: bytes, mask: np.ndarray) -> bytes:
-    """Draw the registered tumor boundary over a display image."""
+def render_ct_contour_png(
+    image_bytes: bytes, mask: np.ndarray, *, color: str = SEG_CONTOUR_COLOR
+) -> bytes:
+    """Draw a mask's boundary over the original display pixels."""
     with Image.open(BytesIO(image_bytes)) as image:
-        result = _draw_tumor_contour(image, mask)
+        result = _draw_tumor_contour(image, mask, color=color)
     buffer = BytesIO()
     result.save(buffer, format="PNG")
     return buffer.getvalue()

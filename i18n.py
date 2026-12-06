@@ -357,6 +357,31 @@ STRINGS = {
     "quick_open_memo": {LANG_KO: "메모 열기", LANG_EN: "Open Memo"},
     "quick_open_roi": {LANG_KO: "ROI 분석", LANG_EN: "Open ROI"},
     "roi_reset_btn": {LANG_KO: "ROI 초기화", LANG_EN: "Reset ROI"},
+    "ai_contour_run": {LANG_KO: "AI 윤곽 추정", LANG_EN: "Estimate AI contour"},
+    "ai_contour_running": {
+        LANG_KO: "LiteMedSAM이 선택한 영역의 윤곽을 추정하고 있어요.",
+        LANG_EN: "LiteMedSAM is estimating the contour for this selection.",
+    },
+    "ai_contour_caption": {
+        LANG_KO: "{slice_number}번 단면 · LiteMedSAM 추정 윤곽 (주황색)",
+        LANG_EN: "Slice {slice_number} · LiteMedSAM contour (orange)",
+    },
+    "ai_contour_empty": {
+        LANG_KO: "추정된 윤곽이 비어 있어요. 관심 영역을 조정해 다시 실행해 보세요.",
+        LANG_EN: "The estimated mask is empty. Adjust the selection and try again.",
+    },
+    "ai_contour_weights_missing": {
+        LANG_KO: "모델 가중치가 필요해요. README를 참고해 models/lite_medsam.pth를 준비해 주세요.",
+        LANG_EN: "Model weights are missing. Follow the README to set up models/lite_medsam.pth.",
+    },
+    "ai_contour_deps_missing": {
+        LANG_KO: "AI 실행 패키지가 필요해요. README의 AI 기능 포함 명령으로 앱을 실행해 주세요.",
+        LANG_EN: "AI dependencies are missing. Use the AI-enabled launch command in the README.",
+    },
+    "ai_contour_failed": {
+        LANG_KO: "윤곽을 추정하지 못했어요. CT 단면과 모델 가중치를 확인해 주세요.",
+        LANG_EN: "Contour estimation failed. Check the CT slice and model weights.",
+    },
     "roi_kpi_mean": {LANG_KO: "평균 밝기", LANG_EN: "MEAN INTENSITY"},
     "roi_kpi_size": {LANG_KO: "선택 크기", LANG_EN: "ROI SIZE"},
     "roi_kpi_area": {LANG_KO: "ROI 면적", LANG_EN: "ROI AREA"},

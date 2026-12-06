@@ -1762,6 +1762,23 @@ html {
   margin: 0 auto;
 }
 
+.st-key-tile_ai_contour [data-testid="stFullScreenFrame"] > div {
+  max-width: 280px;
+  margin: 0 auto;
+}
+
+.st-key-tile_ai_contour [data-testid="stImageCaption"] [data-testid="stCaptionContainer"] {
+  color: var(--stage-ink);
+  font-size: 12px;
+}
+
+.st-key-card_roi [data-testid="stBaseButton-primary"]:disabled {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+  color: var(--ink-2) !important;
+  box-shadow: none !important;
+}
+
 .tile-caption {
   display: flex;
   justify-content: space-between;

@@ -131,6 +131,14 @@ uv run --no-project --managed-python --python 3.12 --with-requirements requireme
 
 성공하면 `LiteMedSAM 로딩 완료 (cpu, 추론 모드)`가 표시됩니다. 모델 구성은 [공식 LiteMedSAM 추론 코드](https://github.com/bowang-lab/MedSAM/blob/b0fab476e54e631dd412b25e0db9fdf2a2b0f54c/CVPR24_LiteMedSAM_infer.py)를 따릅니다. `third_party/litemedsam/`에는 [원본 TinyViT 인코더](https://github.com/bowang-lab/MedSAM/blob/b0fab476e54e631dd412b25e0db9fdf2a2b0f54c/tiny_vit_sam.py)와 라이선스가 들어 있습니다.
 
+AI 기능을 포함해 웹앱을 실행하려면 다음 명령을 사용합니다.
+
+```bash
+uv run --no-project --managed-python --python 3.12 --with-requirements requirements.txt --with-requirements requirements-ai.txt python -B -m streamlit run app.py
+```
+
+검토자 계정으로 케이스를 열고 **관심 영역(ROI) 분석 → 분석 열기**를 켭니다. 현재 CT에서 영역을 드래그하거나 좌표 슬라이더로 선택한 뒤 **AI 윤곽 추정**을 누르면, SEG가 없는 단면에서도 모델이 추정한 윤곽을 주황색으로 확인할 수 있습니다.
+
 ## 테스트
 
 아래 명령으로 전체 테스트를 실행합니다. ROI 통계, DICOM 픽셀 간격을 적용한 ROI 면적, 첨부한 PNG의 측정값 처리는 [tests/test_roi_analysis.py](tests/test_roi_analysis.py)에서 확인할 수 있습니다.
