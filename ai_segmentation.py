@@ -10,6 +10,49 @@ from roi_analysis import normalize_roi_bounds
 DEFAULT_CHECKPOINT = Path(__file__).resolve().parent / "models" / "lite_medsam.pth"
 
 
+def measure_mask_area(mask: np.ndarray, pixel_spacing_mm=None) -> tuple[int, float | None]:
+    """마스크에 포함된 원본 픽셀 수와, 간격을 알 때의 단면적(cm²)을 반환합니다."""
+    pixels = int(np.count_nonzero(mask))
+    if pixel_spacing_mm is None:
+        return pixels, None
+    spacing = np.asarray(pixel_spacing_mm, dtype=float)
+    if spacing.shape != (2,) or not np.isfinite(spacing).all() or np.any(spacing <= 0):
+        return pixels, None
+    row_mm, col_mm = spacing
+    return pixels, float(pixels * row_mm * col_mm / 100)
+
+
+def reference_region_for_roi(
+    reference_mask: np.ndarray, bounds: tuple[int, int, int, int],
+) -> np.ndarray | None:
+    """선택한 사각형에 닿는 SEG 영역이 하나일 때 그 영역 전체를 반환합니다."""
+    import cv2
+
+    left, right, top, bottom = bounds
+    rows, cols = np.nonzero(reference_mask[top:bottom, left:right])
+    if rows.size == 0:
+        return None
+
+    # 사각형 안의 한 점에서 시작해 바깥까지 이어지는 SEG 픽셀도 포함합니다.
+    marked = reference_mask.astype(np.uint8)
+    seed = (left + int(cols[0]), top + int(rows[0]))
+    cv2.floodFill(marked, None, seed, 2, flags=8)
+    if np.any(marked[top:bottom, left:right] == 1):
+        return None  # 사각형이 서로 떨어진 SEG 영역 여러 곳에 닿았습니다.
+    return marked == 2
+
+
+def dice_score(mask: np.ndarray, reference: np.ndarray) -> float | None:
+    """같은 단면에서 두 마스크가 겹치는 정도를 0~1로 계산합니다."""
+    if mask.ndim != 2 or mask.shape != reference.shape:
+        raise ValueError("같은 단면과 크기의 두 마스크가 필요해요.")
+    total = np.count_nonzero(mask) + np.count_nonzero(reference)
+    if total == 0:
+        return None
+    overlap = np.count_nonzero(np.logical_and(mask, reference))
+    return 2 * overlap / total
+
+
 def load_litemedsam(checkpoint_path: str | Path = DEFAULT_CHECKPOINT):
     """공식 가중치를 적용한 CPU 모델을 추론 모드로 반환합니다."""
     checkpoint_path = Path(checkpoint_path)

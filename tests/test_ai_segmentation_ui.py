@@ -23,7 +23,8 @@ def roi_screen():
     render_ai_contour(
         st.container(), roi_key=st.session_state.get("slice_id", "A-1"),
         bounds=st.session_state.get("bounds"), gray=gray, original_bytes=image.getvalue(),
-        slice_number=1, lang="ko",
+        slice_number=1, lang="ko", pixel_spacing_mm=st.session_state.get("spacing"),
+        reference_mask=st.session_state.get("reference"),
     )
 
 
@@ -89,3 +90,59 @@ def test_empty_prediction_and_permission_check(screen, monkeypatch):
     app.button[0].click().run()
     assert not app.exception and not app.get("imgs")
     assert "비어 있어요" in app.info[0].value
+
+
+@pytest.mark.parametrize(("spacing", "expected"), [((0.5, 2.0), "0.49 cm²"), (None, "49 px")])
+def test_result_shows_physical_area_only_with_spacing(screen, spacing, expected):
+    app, _ = screen
+    app.session_state["bounds"] = (0, 16, 0, 12)
+    app.session_state["spacing"] = spacing
+    app.run().button[0].click().run()
+    assert not app.exception and app.metric[0].value == expected
+
+
+def test_reference_metrics_follow_the_visible_slice_and_toggle_without_inference(screen):
+    pytest.importorskip("cv2")
+    app, predict = screen
+    ref = np.zeros((12, 16), dtype=bool)
+    ref[2:9, 3:11] = True
+    app.session_state["bounds"] = (4, 8, 3, 7)
+    app.session_state["reference"] = ref
+    app.session_state["spacing"] = (0.5, 2.0)
+    app.run().button[0].click().run()
+    assert not app.exception
+    assert [m.value for m in app.metric] == ["0.49 cm²", "0.56 cm²", "-0.07 cm²", "0.933"]
+    app.toggle[0].set_value(False).run()
+    assert [m.value for m in app.metric] == ["0.49 cm²"]
+    app.toggle[0].set_value(True).run()
+    assert len(app.metric) == 4
+    app.session_state["slice_id"] = "A-2"
+    app.session_state["reference"] = None
+    app.run()
+    assert not app.get("imgs") and not app.metric and not app.toggle
+    predict.assert_called_once()
+
+
+def test_empty_ai_can_score_zero_against_an_existing_reference(screen):
+    pytest.importorskip("cv2")
+    app, predict = screen
+    ref = predict.return_value
+    app.session_state["reference"] = ref
+    app.session_state["bounds"] = (3, 10, 2, 9)
+    predict.return_value = np.zeros_like(ref)
+    app.run().button[0].click().run()
+    assert not app.exception and len(app.get("imgs")) == 1
+    assert [m.value for m in app.metric] == ["0 px", "49 px", "-49 px", "0.000"]
+
+
+def test_ambiguous_reference_shows_outlines_without_a_score(screen):
+    pytest.importorskip("cv2")
+    app, predict = screen
+    ref = predict.return_value.copy()
+    ref[0, 0] = True
+    app.session_state["reference"] = ref
+    app.session_state["bounds"] = (0, 16, 0, 12)
+    app.run().button[0].click().run()
+    assert not app.exception and len(app.get("imgs")) == 1
+    assert [m.value for m in app.metric] == ["49 px"]
+    assert any("한 곳" in item.value for item in app.caption)

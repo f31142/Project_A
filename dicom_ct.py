@@ -11,6 +11,7 @@ from pydicom.pixels import apply_modality_lut
 
 CT_PREVIEW_COLUMNS = 8
 SEG_CONTOUR_COLOR = "#5CE7C4"
+SHARED_CONTOUR_COLOR = "#CE94FF"
 
 
 class DicomReadError(ValueError):
@@ -155,9 +156,7 @@ def render_ct_png(path: Path) -> bytes:
     return buffer.getvalue()
 
 
-def _draw_tumor_contour(
-    image: Image.Image, mask: np.ndarray, *, color: str = SEG_CONTOUR_COLOR
-) -> Image.Image:
+def _mask_outline(image: Image.Image, mask: np.ndarray) -> Image.Image:
     if mask.shape != (image.height, image.width):
         raise DicomReadError("종양 마스크와 CT 영상의 크기가 달라요.")
 
@@ -165,18 +164,30 @@ def _draw_tumor_contour(
     # Remove the interior so the outline stays inside the aligned mask.
     interior = ImageOps.expand(mask_image, border=2, fill=0).filter(ImageFilter.MinFilter(5))
     interior = interior.crop((2, 2, image.width + 2, image.height + 2))
-    outline = ImageChops.subtract(mask_image, interior)
+    return ImageChops.subtract(mask_image, interior)
+
+
+def _draw_tumor_contour(
+    image: Image.Image, mask: np.ndarray, *, color: str = SEG_CONTOUR_COLOR,
+    reference_mask: np.ndarray | None = None,
+) -> Image.Image:
+    outline = _mask_outline(image, mask)
     result = image.convert("RGB")
     result.paste(color, mask=outline)
+    if reference_mask is not None:
+        reference_outline = _mask_outline(image, reference_mask)
+        result.paste(SEG_CONTOUR_COLOR, mask=reference_outline)
+        result.paste(SHARED_CONTOUR_COLOR, mask=ImageChops.darker(outline, reference_outline))
     return result
 
 
 def render_ct_contour_png(
-    image_bytes: bytes, mask: np.ndarray, *, color: str = SEG_CONTOUR_COLOR
+    image_bytes: bytes, mask: np.ndarray, *, color: str = SEG_CONTOUR_COLOR,
+    reference_mask: np.ndarray | None = None,
 ) -> bytes:
-    """Draw a mask's boundary over the original display pixels."""
+    """Draw outlines on the original CT, distinguishing shared boundary pixels."""
     with Image.open(BytesIO(image_bytes)) as image:
-        result = _draw_tumor_contour(image, mask, color=color)
+        result = _draw_tumor_contour(image, mask, color=color, reference_mask=reference_mask)
     buffer = BytesIO()
     result.save(buffer, format="PNG")
     return buffer.getvalue()

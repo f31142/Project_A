@@ -62,3 +62,44 @@ def test_official_weights_return_mask_without_seg(torch_runtime):
 
     assert mask.shape == gray.shape and mask.dtype == np.bool_
     assert mask[disc].any() and not mask.all()
+
+
+@pytest.mark.parametrize(("spacing", "expected_area"), [
+    ((0.5, 2.0), 0.03), (None, None), ((0.0, 2.0), None), ((np.nan, 2.0), None),
+])
+def test_mask_area_counts_only_foreground_pixels(spacing, expected_area):
+    from ai_segmentation import measure_mask_area
+
+    mask = np.array([[True, False, False], [True, False, True]])
+    assert measure_mask_area(mask, spacing) == (3, expected_area)
+
+
+def test_reference_selects_whole_region_even_beyond_the_prompt():
+    pytest.importorskip("cv2")
+    from ai_segmentation import reference_region_for_roi
+
+    first = np.zeros((10, 12), dtype=bool)
+    first[1:4, 1:4] = True
+    first[4, 4] = True  # 대각선으로 붙은 픽셀도 같은 영역입니다.
+    other = np.zeros_like(first)
+    other[6:9, 8:11] = True
+    combined = first | other
+    np.testing.assert_array_equal(reference_region_for_roi(combined, (2, 4, 2, 4)), first)
+    assert reference_region_for_roi(combined, (0, 12, 0, 10)) is None
+    assert reference_region_for_roi(combined, (5, 7, 2, 4)) is None
+    np.testing.assert_array_equal(combined, first | other)
+
+
+def test_dice_counts_mask_pixels_and_checks_the_grid():
+    from ai_segmentation import dice_score
+
+    ai = np.array([[1, 1, 0], [0, 0, 0]], dtype=bool)
+    ref = np.array([[0, 1, 1], [0, 0, 0]], dtype=bool)
+    empty = np.zeros_like(ai)
+    assert dice_score(ai, ref) == 0.5
+    assert dice_score(ai, ai) == 1
+    assert dice_score(ai, ~ai) == 0
+    assert dice_score(empty, ref) == 0
+    assert dice_score(empty, empty) is None
+    with pytest.raises(ValueError):
+        dice_score(ai, ref[:1])

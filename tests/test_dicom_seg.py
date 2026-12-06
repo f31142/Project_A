@@ -147,3 +147,17 @@ class DicomSegTests(unittest.TestCase):
             self.assertEqual(image.getpixel((0, 0)), (100, 100, 100))
             self.assertEqual(image.getpixel((1, 3)), (92, 231, 196))
             self.assertEqual(image.getpixel((3, 3)), (100, 100, 100))
+
+    def test_comparison_distinguishes_ai_reference_and_shared_boundaries(self):
+        original = BytesIO()
+        Image.new("L", (12, 10), 100).save(original, format="PNG")
+        ai = np.zeros((10, 12), dtype=bool)
+        ref = np.zeros_like(ai)
+        ai[1:8, 1:8] = True
+        ref[1:8, 3:10] = True
+        overlay = render_ct_contour_png(original.getvalue(), ai, color="#FFB347", reference_mask=ref)
+        with Image.open(BytesIO(overlay)) as image:
+            self.assertEqual(image.getpixel((1, 4)), (255, 179, 71))
+            self.assertEqual(image.getpixel((9, 4)), (92, 231, 196))
+            self.assertEqual(image.getpixel((5, 1)), (206, 148, 255))
+            self.assertEqual(image.getpixel((5, 4)), (100, 100, 100))

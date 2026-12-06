@@ -358,6 +358,30 @@ STRINGS = {
     "quick_open_roi": {LANG_KO: "ROI 분석", LANG_EN: "Open ROI"},
     "roi_reset_btn": {LANG_KO: "ROI 초기화", LANG_EN: "Reset ROI"},
     "ai_contour_run": {LANG_KO: "AI 윤곽 추정", LANG_EN: "Estimate AI contour"},
+    "ai_mask_area": {LANG_KO: "AI 추정 단면적", LANG_EN: "AI mask area"},
+    "ai_mask_pixels": {LANG_KO: "AI 추정 픽셀 수", LANG_EN: "AI mask pixels"},
+    "mask_pixel_count": {LANG_KO: "{count:,}픽셀", LANG_EN: "{count:,} pixels"},
+    "ai_compare_seg": {LANG_KO: "기존 SEG와 비교", LANG_EN: "Compare with reference SEG"},
+    "seg_mask_area": {LANG_KO: "참고 SEG 단면적", LANG_EN: "Reference SEG area"},
+    "seg_mask_pixels": {LANG_KO: "참고 SEG 픽셀 수", LANG_EN: "Reference SEG pixels"},
+    "ai_seg_difference": {LANG_KO: "면적 차이 (AI − SEG)", LANG_EN: "Area difference (AI − SEG)"},
+    "ai_seg_dice": {LANG_KO: "Dice (0–1)", LANG_EN: "Dice (0–1)"},
+    "ai_seg_dice_help": {
+        LANG_KO: "같은 단면에서 두 마스크 내부가 겹치는 정도예요. 1이면 완전히 일치하고, 0이면 겹치는 픽셀이 없어요.",
+        LANG_EN: "Overlap of the filled masks on this slice. 1 means identical, 0 means no shared pixels.",
+    },
+    "ai_seg_contours": {
+        LANG_KO: "{slice_number}번 단면 · AI 주황색 · 참고 SEG 민트색 · 겹치는 윤곽선 보라색",
+        LANG_EN: "Slice {slice_number} · AI orange · Reference SEG mint · Shared boundary purple",
+    },
+    "ai_seg_select_one": {
+        LANG_KO: "단면 전체의 참고 윤곽을 표시했어요. 사각형이 SEG 영역 한 곳에만 닿도록 다시 선택하면 면적 차이와 Dice를 볼 수 있어요.",
+        LANG_EN: "Showing all reference outlines on this slice. Select a box touching exactly one SEG region to see its area difference and Dice.",
+    },
+    "ai_seg_unavailable": {
+        LANG_KO: "이 단면에는 비교할 수 있는 참고 SEG 윤곽이 없어요.",
+        LANG_EN: "No matching reference SEG contour is available on this slice.",
+    },
     "ai_contour_running": {
         LANG_KO: "LiteMedSAM이 선택한 영역의 윤곽을 추정하고 있어요.",
         LANG_EN: "LiteMedSAM is estimating the contour for this selection.",

@@ -1483,6 +1483,8 @@ def render_viewer(viewer_id):
                 ai_mask = ai_segmentation_ui.render_ai_contour(
                     roi_controls, roi_key=roi_key, bounds=bounds, gray=gray,
                     original_bytes=original_bytes, slice_number=slice_number, lang=lang,
+                    pixel_spacing_mm=ct_slice.pixel_spacing_mm if ct_slice else None,
+                    reference_mask=tumor_mask,
                 )
         if original_bytes is not None and bounds is not None:
             spacing = ct_slice.pixel_spacing_mm if ct_slice else None
