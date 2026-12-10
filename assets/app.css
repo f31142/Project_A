@@ -1762,7 +1762,7 @@ html {
   margin: 0 auto;
 }
 
-.st-key-tile_ai_contour [data-testid="stFullScreenFrame"] > div {
+.st-key-tile_ai_contour [data-testid="stFullScreenFrame"]:not(:has(button[aria-label="Close fullscreen"])) > div {
   max-width: 280px;
   margin: 0 auto;
 }

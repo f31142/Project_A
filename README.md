@@ -175,20 +175,21 @@ sudo bash deploy/install_auto_deploy.sh
 
 ### JCloud에서 LiteMedSAM 켜기
 
-서버의 저장소 폴더에서 앱 실행 계정으로 CPU용 패키지를 설치합니다. 아래는 Python 3.12와 uv를 사용하는 예시입니다. `requirements-ai.txt`가 바뀌면 두 번째 명령을 다시 실행합니다.
+JCloud의 `project-a` 서비스는 `/home/ubuntu/venv-project-a/bin/python`으로 실행됩니다. 서버에서 `systemctl show project-a --property=ExecStart`로 실행 경로를 확인할 수 있습니다.
+
+자동 배포는 `requirements.txt`의 변경을 처리합니다. 머지 후 서버의 저장소 폴더에서 앱 실행 계정으로 아래 명령을 실행해 같은 가상환경에 LiteMedSAM과 CPU용 PyTorch를 설치합니다. `requirements-ai.txt`가 바뀔 때도 이 명령을 다시 실행합니다.
 
 ```bash
-test -x .venv/bin/python || uv venv --managed-python --python 3.12 --seed .venv
-uv pip install --python .venv/bin/python --torch-backend cpu -r requirements.txt -r requirements-ai.txt
+uv pip install --python /home/ubuntu/venv-project-a/bin/python --torch-backend cpu -r requirements-ai.txt
 ```
 
-위 **LiteMedSAM 로딩 확인**에 링크한 공식 가중치를 서버에 한 번 저장합니다. 기본 위치는 저장소의 `models/lite_medsam.pth`입니다. 영구 디스크를 쓰려면 다음 예시의 경로를 실제 파일 위치로 바꿔 로딩을 확인합니다.
+위 **LiteMedSAM 로딩 확인**에 링크한 공식 가중치를 서버 저장소의 `models/lite_medsam.pth`에 저장합니다. 앱과 같은 Python으로 모델 로딩을 확인합니다.
 
 ```bash
-LITEMEDSAM_CHECKPOINT=/srv/project-a/models/lite_medsam.pth .venv/bin/python -B ai_segmentation.py
+/home/ubuntu/venv-project-a/bin/python -B ai_segmentation.py
 ```
 
-기존 서비스가 `uv run`으로 실행 중이면 위의 자동 배포 설치 명령을 한 번 다시 실행해 새 `.venv`를 사용하도록 합니다. 가중치가 기본 위치 밖에 있으면 `sudo systemctl edit project-a`로 다음 두 줄을 추가합니다.
+가중치를 다른 위치에 저장했다면 로딩 확인 명령 앞에 `LITEMEDSAM_CHECKPOINT=/실제/경로/lite_medsam.pth`를 붙여 실행합니다. 앱도 같은 파일을 열 수 있도록 `sudo systemctl edit project-a`에 다음과 같이 경로를 지정합니다.
 
 ```ini
 [Service]
