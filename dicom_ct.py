@@ -129,16 +129,33 @@ def load_ct_series(
     return tuple(slices)
 
 
-def _ct_display_image(path: Path) -> Image.Image:
+def read_ct_hu(path: Path, *, require_hu: bool = False):
+    """Read the modality values and photometric mode without changing the DICOM."""
     try:
         ds = dcmread(path)
         hu = apply_modality_lut(ds.pixel_array, ds)
         photometric = str(ds.PhotometricInterpretation)
     except (InvalidDicomError, OSError, AttributeError, TypeError, ValueError, RuntimeError) as exc:
         raise DicomReadError(f"{path.name}의 CT 픽셀 데이터를 읽을 수 없어요.") from exc
-
     if hu.ndim != 2 or photometric not in ("MONOCHROME1", "MONOCHROME2"):
         raise DicomReadError(f"{path.name}은 단일 프레임 흑백 CT로 표시할 수 없어요.")
+    if require_hu:
+        # Classic CT: require calibration; an absent RescaleType is allowed
+        # for ordinary CT, whose standard default is HU.
+        units = str(ds.get("RescaleType", "HU")).strip().upper()
+        lut = ds.get("ModalityLUTSequence")
+        if lut:
+            units = str(lut[0].get("ModalityLUTType", "")).strip().upper()
+        calibrated = bool(lut) or ("RescaleSlope" in ds and "RescaleIntercept" in ds)
+        if str(ds.get("Modality", "")) != "CT" or not calibrated or units != "HU":
+            raise DicomReadError("CT에 HU 변환 정보가 없거나 HU 단위가 아니에요.")
+        if not np.isfinite(hu).all():
+            raise DicomReadError("CT의 HU 값에 유효하지 않은 수치가 있어요.")
+    return hu, photometric
+
+
+def ct_hu_display_image(hu: np.ndarray, photometric: str) -> Image.Image:
+    """Apply the existing viewer window and MONOCHROME inversion."""
 
     # Fixed display range used in the team's CT comparison examples.
     lower_hu, upper_hu = -125.0, 225.0
@@ -147,6 +164,11 @@ def _ct_display_image(path: Path) -> Image.Image:
     if photometric == "MONOCHROME1":
         pixels = 255 - pixels
     return Image.fromarray(pixels)
+
+
+def _ct_display_image(path: Path) -> Image.Image:
+    hu, photometric = read_ct_hu(path)
+    return ct_hu_display_image(hu, photometric)
 
 
 def render_ct_png(path: Path) -> bytes:
