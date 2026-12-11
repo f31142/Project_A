@@ -42,6 +42,7 @@ import ai_segmentation_ui
 import auth_ui
 import review_ui
 import report_ui
+import processing_canny_ui
 import processing_ui
 import workflow_ui
 from permissions import REGISTER, REVIEW, can
@@ -128,6 +129,7 @@ PERSISTENT_KEY_PREFIXES = (
     "compare_processing_",
     "processing_method_",
     "brightness_",
+    "b_canny_",
     "show_roi_",
     "roi_mode_",
 )
@@ -1257,6 +1259,7 @@ def render_viewer(viewer_id):
 
         quick_card_slot = st.empty()
 
+    canny_panel = None
     with st.container(border=True, key="card_processing", gap="medium"):
         with st.container(horizontal=True, vertical_alignment="center"):
             st.html(
@@ -1343,9 +1346,7 @@ def render_viewer(viewer_id):
                     processing_parameters = {"sigma": sigma_val}
 
                 elif method == "Canny 경계 검출":
-                    low_t, high_t = st.slider(t("canny_thresh", lang), 0, 255, (50, 150))
-                    param_badge = f"{low_t}–{high_t}"
-                    processing_parameters = {"low_threshold": low_t, "high_threshold": high_t}
+                    processing_parameters = processing_canny_ui.render_controls(viewer_id, tumor_mask, lang)
 
                 elif method == "2D 연결 성분 분석":
                     st.caption(t("cc_caption", lang))
@@ -1359,36 +1360,41 @@ def render_viewer(viewer_id):
                             param_badge = t("cc_count", lang, count=len(regions))
                             processing_parameters = {"connectivity": 8}
 
-            with images_column:
-                original_column, result_column = st.columns(2, gap="medium")
-                with original_column.container(key="tile_original"):
-                    st.image(original, width="stretch")
-                    st.html(
-                        '<div class="tile-caption">'
-                        f'<span>{escape(t("tile_original", lang, slice_number=slice_number))}</span>'
-                        '<span class="tile-pill">×1.0</span></div>'
-                    )
-                with result_column.container(key="tile_result"):
-                    method_label = label_method(method, lang)
-                    result_caption = (
-                        f'<span>{escape(t("tile_result", lang, method=method_label, slice_number=slice_number))}</span>'
-                    )
-                    if result is None:
-                        st.html(f'<div class="tile-empty">{escape(empty_message)}</div>')
-                        if param_badge:
-                            result_caption += f'<span class="tile-pill">{escape(param_badge)}</span>'
-                    else:
-                        st.image(result, width="stretch", output_format="PNG" if regions else "auto")
-                        result_caption += f'<span class="mono is-accent">{escape(param_badge)}</span>'
-                    st.html(f'<div class="tile-caption">{result_caption}</div>')
-                    if regions:
-                        processing_ui.render_component_areas(regions, lang)
+            if method == "Canny 경계 검출":
+                # 비교 화면 위치를 확보하고 아래 ROI 영역이 갱신된 뒤 결과를 그립니다.
+                canny_panel = images_column, st.container()
+            else:
+                with images_column:
+                    original_column, result_column = st.columns(2, gap="medium")
+                    with original_column.container(key="tile_original"):
+                        st.image(original, width="stretch")
+                        st.html(
+                            '<div class="tile-caption">'
+                            f'<span>{escape(t("tile_original", lang, slice_number=slice_number))}</span>'
+                            '<span class="tile-pill">×1.0</span></div>'
+                        )
+                    with result_column.container(key="tile_result"):
+                        method_label = label_method(method, lang)
+                        result_caption = (
+                            f'<span>{escape(t("tile_result", lang, method=method_label, slice_number=slice_number))}</span>'
+                        )
+                        if result is None:
+                            st.html(f'<div class="tile-empty">{escape(empty_message)}</div>')
+                            if param_badge:
+                                result_caption += f'<span class="tile-pill">{escape(param_badge)}</span>'
+                        else:
+                            st.image(result, width="stretch", output_format="PNG" if regions else "auto")
+                            result_caption += f'<span class="mono is-accent">{escape(param_badge)}</span>'
+                        st.html(f'<div class="tile-caption">{result_caption}</div>')
+                        if regions:
+                            processing_ui.render_component_areas(regions, lang)
 
-            processing_ui.render_save(
-                current_user, case, viewer_status, ct_slice, slice_number, method,
-                processing_parameters, original_bytes, result, lang,
-            )
-        processing_ui.render_history(current_user, case, lang)
+                processing_ui.render_save(
+                    current_user, case, viewer_status, ct_slice, slice_number, method,
+                    processing_parameters, original_bytes, result, lang,
+                )
+        if canny_panel is None:
+            processing_ui.render_history(current_user, case, lang)
 
     with st.container(border=True, key="card_roi", gap="medium"):
         with st.container(horizontal=True, vertical_alignment="center"):
@@ -1592,6 +1598,19 @@ def render_viewer(viewer_id):
                         st.caption(t("roi_pixel_total", lang, count=pixel_count))
                         if roi["area_mm2"] is not None:
                             st.caption(t("roi_area_caption", lang, area=roi["area_mm2"]))
+
+    if canny_panel is not None:
+        comparison_slot, history_slot = canny_panel
+        with comparison_slot:
+            original_roi_bytes, result, processing_parameters = processing_canny_ui.render_comparison(
+                original, original_bytes, bounds, tumor_mask, processing_parameters, slice_number, lang,
+            )
+        with history_slot:
+            processing_ui.render_save(
+                current_user, case, viewer_status, ct_slice, slice_number, method,
+                processing_parameters, original_roi_bytes, result, lang,
+            )
+            processing_ui.render_history(current_user, case, lang)
 
     with st.container(border=True, key="card_measurement_summary", gap="medium"):
         selected_by_case = st.session_state.setdefault("review_measurements", {})
