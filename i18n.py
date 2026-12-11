@@ -453,7 +453,7 @@ STRINGS = {
     "brightness_reset": {LANG_KO: "밝기 초기화", LANG_EN: "Reset"},
     "clahe_clip": {LANG_KO: "대비 제한값", LANG_EN: "Clip Limit"},
     "clahe_tile": {LANG_KO: "가로·세로 타일 수", LANG_EN: "Tile Grid Size"},
-    "bilateral_sigma": {LANG_KO: "밝기 차이 허용 정도", LANG_EN: "Intensity Sigma"},
+    "bilateral_sigma": {LANG_KO: "HU 차이 허용 정도 (HU)", LANG_EN: "Intensity Sigma (HU)"},
     "canny_thresh": {LANG_KO: "경계 임계값", LANG_EN: "Edge Threshold"},
     "canny_show_edges": {LANG_KO: "Canny 경계 (하늘색)", LANG_EN: "Canny edges (sky blue)"},
     "canny_show_seg": {LANG_KO: "SEG 윤곽 (노란색)", LANG_EN: "SEG contour (yellow)"},
