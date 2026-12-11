@@ -15,6 +15,9 @@ from connected_components import measure_connected_components, overlay_component
 from ct_analysis import TumorMeasurement, build_analysis_slices, measure_tumor
 from ct_case import has_case_ct_reference, load_case_ct, load_case_seg
 from processing_clahe import apply_clahe_rgb
+import cv2
+from processing_bilateral import process_dicom_bilateral, DIAMETER, SIGMA_SPACE
+from bilateral_ui import render_bilateral_roi
 from dicom_ct import (
     CT_PREVIEW_COLUMNS,
     DicomReadError,
@@ -1257,6 +1260,7 @@ def render_viewer(viewer_id):
 
         quick_card_slot = st.empty()
 
+    bilateral = None
     with st.container(border=True, key="card_processing", gap="medium"):
         with st.container(horizontal=True, vertical_alignment="center"):
             st.html(
@@ -1338,9 +1342,29 @@ def render_viewer(viewer_id):
                     processing_parameters = {"clip_limit": clip_val, "tile_size": tile_val}
 
                 elif method == "양방향 필터":
-                    sigma_val = st.slider(t("bilateral_sigma", lang), 1, 150, 50)
-                    param_badge = f"σ {sigma_val}"
-                    processing_parameters = {"sigma": sigma_val}
+                    sigma_val = st.slider(
+                        t("bilateral_sigma", lang), 1, 150, 30,
+                        key=f"bilateral_sigma_hu_{viewer_id}",
+                    )
+                    param_badge = f"σ {sigma_val} HU"
+                    if ct_slice is None:
+                        empty_message = ("HU 데이터가 있는 DICOM CT 단면이 필요해요."
+                                         if lang == LANG_KO else "A DICOM CT slice with HU data is required.")
+                        st.caption(empty_message)
+                    else:
+                        try:
+                            bilateral = process_dicom_bilateral(ct_slice.path, sigma_val)
+                            if bilateral.display_rgb.shape != original.shape:
+                                raise ValueError("CT display shape mismatch.")
+                            result = bilateral.display_rgb
+                            processing_parameters = {
+                                "sigma_hu": sigma_val, "d": DIAMETER,
+                                "sigma_space_px": SIGMA_SPACE, "hu_based": True,
+                            }
+                        except (DicomReadError, ValueError, cv2.error) as exc:
+                            bilateral = None
+                            empty_message = ("HU 필터 처리 실패: " if lang == LANG_KO else "HU filter failed: ") + str(exc)
+                            st.warning(empty_message)
 
                 elif method == "Canny 경계 검출":
                     low_t, high_t = st.slider(t("canny_thresh", lang), 0, 255, (50, 150))
@@ -1378,7 +1402,7 @@ def render_viewer(viewer_id):
                         if param_badge:
                             result_caption += f'<span class="tile-pill">{escape(param_badge)}</span>'
                     else:
-                        st.image(result, width="stretch", output_format="PNG" if regions else "auto")
+                        st.image(result, width="stretch", output_format="PNG" if regions or bilateral is not None else "auto")
                         result_caption += f'<span class="mono is-accent">{escape(param_badge)}</span>'
                     st.html(f'<div class="tile-caption">{result_caption}</div>')
                     if regions:
@@ -1523,6 +1547,8 @@ def render_viewer(viewer_id):
                             "</div>"
                         )
 
+                if bilateral is not None:
+                    render_bilateral_roi(original, bilateral, bounds, lang)
                 histogram = pd.DataFrame({"brightness": np.arange(256), "pixels": counts})
                 bars = (
                     alt.Chart(histogram)
