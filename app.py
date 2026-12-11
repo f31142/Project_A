@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 from PIL import Image, ImageDraw
 
+from connected_components import measure_connected_components, overlay_components
 from ct_analysis import TumorMeasurement, build_analysis_slices, measure_tumor
 from ct_case import has_case_ct_reference, load_case_ct, load_case_seg
 from processing_clahe import apply_clahe_rgb
@@ -37,6 +38,7 @@ from i18n import (
 )
 from roi_analysis import build_measurement_summary, normalize_roi_bounds, summarize_roi
 
+import ai_segmentation_ui
 import auth_ui
 import review_ui
 import report_ui
@@ -274,6 +276,7 @@ def select_roi_by_drag(source, key, *, saved_bounds=None):
 def reset_slice_roi(roi_key):
     if auth_ui.require_permission(REVIEW) is None:
         return
+    st.session_state.pop(ai_segmentation_ui.RESULT_KEY, None)
     st.session_state.setdefault("roi_by_slice", {}).pop(roi_key, None)
     st.session_state.pop(f"roi_x_{roi_key}", None)
     st.session_state.pop(f"roi_y_{roi_key}", None)
@@ -1296,6 +1299,8 @@ def render_viewer(viewer_id):
                     original = np.array(image.convert("RGB"))
 
                 result = None
+                regions = []
+                empty_message = t("tile_empty", lang)
                 factor = 1.0
                 param_badge = ""
                 processing_parameters = {}
@@ -1344,7 +1349,15 @@ def render_viewer(viewer_id):
 
                 elif method == "2D 연결 성분 분석":
                     st.caption(t("cc_caption", lang))
-                    param_badge = "2D CC"
+                    empty_message = seg_error or t(
+                        "no_seg_connected" if seg_source is None else "no_seg_this_slice", lang
+                    )
+                    if tumor_mask is not None:
+                        labels, regions = measure_connected_components(tumor_mask, ct_slice.pixel_spacing_mm)
+                        if regions:
+                            result = overlay_components(original, labels)
+                            param_badge = t("cc_count", lang, count=len(regions))
+                            processing_parameters = {"connectivity": 8}
 
             with images_column:
                 original_column, result_column = st.columns(2, gap="medium")
@@ -1361,13 +1374,15 @@ def render_viewer(viewer_id):
                         f'<span>{escape(t("tile_result", lang, method=method_label, slice_number=slice_number))}</span>'
                     )
                     if result is None:
-                        st.html(f'<div class="tile-empty">{escape(t("tile_empty", lang))}</div>')
+                        st.html(f'<div class="tile-empty">{escape(empty_message)}</div>')
                         if param_badge:
                             result_caption += f'<span class="tile-pill">{escape(param_badge)}</span>'
                     else:
-                        st.image(result, width="stretch")
+                        st.image(result, width="stretch", output_format="PNG" if regions else "auto")
                         result_caption += f'<span class="mono is-accent">{escape(param_badge)}</span>'
                     st.html(f'<div class="tile-caption">{result_caption}</div>')
+                    if regions:
+                        processing_ui.render_component_areas(regions, lang)
 
             processing_ui.render_save(
                 current_user, case, viewer_status, ct_slice, slice_number, method,
@@ -1407,7 +1422,8 @@ def render_viewer(viewer_id):
             st.session_state.setdefault(mode_key, ROI_MODES[0])
             active_mode = st.session_state.get(mode_key) or ROI_MODES[0]
 
-            with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
+            roi_controls = st.container(horizontal=True, vertical_alignment="center", gap="medium")
+            with roi_controls:
                 st.segmented_control(
                     t("roi_mode_label", lang),
                     ROI_MODES,
@@ -1478,6 +1494,13 @@ def render_viewer(viewer_id):
                 stats_column.html(
                     f'<div class="notice is-warning">{escape(t("roi_min_warning", lang))}</div>'
                 )
+            with stats_column:
+                ai_mask = ai_segmentation_ui.render_ai_contour(
+                    roi_controls, roi_key=roi_key, bounds=bounds, gray=gray,
+                    original_bytes=original_bytes, slice_number=slice_number, lang=lang,
+                    pixel_spacing_mm=ct_slice.pixel_spacing_mm if ct_slice else None,
+                    reference_mask=tumor_mask,
+                )
         if original_bytes is not None and bounds is not None:
             spacing = ct_slice.pixel_spacing_mm if ct_slice else None
             roi, counts = summarize_roi(gray, bounds, spacing)
@@ -1535,7 +1558,8 @@ def render_viewer(viewer_id):
                     third_label = t("roi_kpi_pixels", lang)
                     third_val = f'{pixel_count:,}<span class="roi-kpi-unit">px</span>'
 
-                with stats_column.container(border=True, key="card_histogram", gap="small"):
+                histogram_parent = st if ai_mask is not None else stats_column
+                with histogram_parent.container(border=True, key="card_histogram", gap="small"):
                     st.html(
                         '<div class="roi-kpi-grid">'
                         '<div class="roi-kpi-cell">'

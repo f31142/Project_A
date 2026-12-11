@@ -62,7 +62,7 @@ PROCESSING_METHOD_CAPTIONS = {
         LANG_EN: "Highlights sharp intensity transitions as edges.",
     },
     "2D 연결 성분 분석": {
-        LANG_KO: "현재 단면의 종양 SEG를 사용해 영역별 면적을 계산할 예정이에요.",
+        LANG_KO: "SEG에서 서로 떨어진 영역의 면적을 계산해요.",
         LANG_EN: "Separates disconnected tumor components to inspect areas.",
     },
 }
@@ -357,6 +357,55 @@ STRINGS = {
     "quick_open_memo": {LANG_KO: "메모 열기", LANG_EN: "Open Memo"},
     "quick_open_roi": {LANG_KO: "ROI 분석", LANG_EN: "Open ROI"},
     "roi_reset_btn": {LANG_KO: "ROI 초기화", LANG_EN: "Reset ROI"},
+    "ai_contour_run": {LANG_KO: "AI 윤곽 추정", LANG_EN: "Estimate AI contour"},
+    "ai_mask_area": {LANG_KO: "AI 추정 단면적", LANG_EN: "AI mask area"},
+    "ai_mask_pixels": {LANG_KO: "AI 추정 픽셀 수", LANG_EN: "AI mask pixels"},
+    "mask_pixel_count": {LANG_KO: "{count:,}픽셀", LANG_EN: "{count:,} pixels"},
+    "ai_compare_seg": {LANG_KO: "기존 SEG와 비교", LANG_EN: "Compare with reference SEG"},
+    "seg_mask_area": {LANG_KO: "참고 SEG 단면적", LANG_EN: "Reference SEG area"},
+    "seg_mask_pixels": {LANG_KO: "참고 SEG 픽셀 수", LANG_EN: "Reference SEG pixels"},
+    "ai_seg_difference": {LANG_KO: "면적 차이 (AI − SEG)", LANG_EN: "Area difference (AI − SEG)"},
+    "ai_seg_dice": {LANG_KO: "Dice (0–1)", LANG_EN: "Dice (0–1)"},
+    "ai_seg_dice_help": {
+        LANG_KO: "같은 단면에서 두 마스크 내부가 겹치는 정도예요. 1이면 완전히 일치하고, 0이면 겹치는 픽셀이 없어요.",
+        LANG_EN: "Overlap of the filled masks on this slice. 1 means identical, 0 means no shared pixels.",
+    },
+    "ai_seg_contours": {
+        LANG_KO: "{slice_number}번 단면 · AI 주황색 · 참고 SEG 민트색 · 겹치는 윤곽선 보라색",
+        LANG_EN: "Slice {slice_number} · AI orange · Reference SEG mint · Shared boundary purple",
+    },
+    "ai_seg_select_one": {
+        LANG_KO: "단면 전체의 참고 윤곽을 표시했어요. 사각형이 SEG 영역 한 곳에만 닿도록 다시 선택하면 면적 차이와 Dice를 볼 수 있어요.",
+        LANG_EN: "Showing all reference outlines on this slice. Select a box touching exactly one SEG region to see its area difference and Dice.",
+    },
+    "ai_seg_unavailable": {
+        LANG_KO: "이 단면에는 비교할 수 있는 참고 SEG 윤곽이 없어요.",
+        LANG_EN: "No matching reference SEG contour is available on this slice.",
+    },
+    "ai_contour_running": {
+        LANG_KO: "LiteMedSAM이 선택한 영역의 윤곽을 추정하고 있어요.",
+        LANG_EN: "LiteMedSAM is estimating the contour for this selection.",
+    },
+    "ai_contour_caption": {
+        LANG_KO: "{slice_number}번 단면 · LiteMedSAM 추정 윤곽 (주황색)",
+        LANG_EN: "Slice {slice_number} · LiteMedSAM contour (orange)",
+    },
+    "ai_contour_empty": {
+        LANG_KO: "추정된 윤곽이 비어 있어요. 관심 영역을 조정해 다시 실행해 보세요.",
+        LANG_EN: "The estimated mask is empty. Adjust the selection and try again.",
+    },
+    "ai_contour_weights_missing": {
+        LANG_KO: "모델 가중치를 찾지 못했어요. 서버의 LITEMEDSAM_CHECKPOINT 설정이나 기본 파일 models/lite_medsam.pth를 확인해 주세요. CT 검토는 계속할 수 있어요.",
+        LANG_EN: "Model weights were not found. Check LITEMEDSAM_CHECKPOINT on the server or the default file models/lite_medsam.pth. You can continue reviewing the CT.",
+    },
+    "ai_contour_deps_missing": {
+        LANG_KO: "AI 실행 패키지가 필요해요. README의 AI 기능 포함 명령으로 앱을 실행해 주세요.",
+        LANG_EN: "AI dependencies are missing. Use the AI-enabled launch command in the README.",
+    },
+    "ai_contour_failed": {
+        LANG_KO: "윤곽을 추정하지 못했어요. CT 단면과 모델 가중치를 확인해 주세요.",
+        LANG_EN: "Contour estimation failed. Check the CT slice and model weights.",
+    },
     "roi_kpi_mean": {LANG_KO: "평균 밝기", LANG_EN: "MEAN INTENSITY"},
     "roi_kpi_size": {LANG_KO: "선택 크기", LANG_EN: "ROI SIZE"},
     "roi_kpi_area": {LANG_KO: "ROI 면적", LANG_EN: "ROI AREA"},
@@ -407,9 +456,12 @@ STRINGS = {
     "bilateral_sigma": {LANG_KO: "밝기 차이 허용 정도", LANG_EN: "Intensity Sigma"},
     "canny_thresh": {LANG_KO: "경계 임계값", LANG_EN: "Edge Threshold"},
     "cc_caption": {
-        LANG_KO: "현재 단면의 종양 SEG를 사용해 영역별 면적을 계산할 예정이에요.",
-        LANG_EN: "Computes per-component areas using the active tumor SEG mask.",
+        LANG_KO: "같은 색은 이 단면에서 서로 이어진 영역이에요. 대각선으로 닿은 픽셀도 포함해요.",
+        LANG_EN: "Each color marks a connected region on this slice, including pixels that touch diagonally.",
     },
+    "cc_region": {LANG_KO: "영역 {number}", LANG_EN: "Region {number}"},
+    "cc_count": {LANG_KO: "영역 {count}개", LANG_EN: "Regions: {count}"},
+    "cc_areas": {LANG_KO: "영역별 면적", LANG_EN: "Area by region"},
     "tile_original": {
         LANG_KO: "원본 · 단면 {slice_number}",
         LANG_EN: "Original · Slice {slice_number}",

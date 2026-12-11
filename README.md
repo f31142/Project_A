@@ -121,6 +121,30 @@ cases[case_id] = {
 | `case_store.py` | 원본 저장(`LocalFileStorage`), Firestore 저장소, 등록 순서(`register_case`) |
 | `case_list.py` | 문서 → 목록 레코드 변환, 검색·필터·상태별 개수 |
 
+## LiteMedSAM 로딩 확인
+
+본 프로젝트는 bowang-lab의 사전학습 모델 LiteMedSAM을 추가 학습 없이 사용합니다. 검토자가 간 CT 단면에서 관심 부위를 드래그하면 모델이 해당 영역의 윤곽을 추정하고, 참고 SEG가 있으면 두 결과를 비교합니다.
+
+프로젝트 폴더에 `models` 폴더를 만들고, [공식 LiteMedSAM 가중치](https://raw.githubusercontent.com/bowang-lab/MedSAMSlicer/14c756fdd8ec49af17b083f07deae482c1013f6b/MedSAMLite/Resources/server_essentials/medsam_interface/models/classic/medsam_lite.pth)를 `models/lite_medsam.pth`로 저장합니다. 가중치 파일은 Git에서 제외됩니다.
+
+```bash
+uv run --no-project --managed-python --python 3.12 --with-requirements requirements-ai.txt python -B ai_segmentation.py
+```
+
+성공하면 `LiteMedSAM 로딩 완료 (cpu, 추론 모드)`가 표시됩니다. 모델 구성은 [공식 LiteMedSAM 추론 코드](https://github.com/bowang-lab/MedSAM/blob/b0fab476e54e631dd412b25e0db9fdf2a2b0f54c/CVPR24_LiteMedSAM_infer.py)를 따릅니다. `third_party/litemedsam/`에는 [원본 TinyViT 인코더](https://github.com/bowang-lab/MedSAM/blob/b0fab476e54e631dd412b25e0db9fdf2a2b0f54c/tiny_vit_sam.py)와 라이선스가 들어 있습니다.
+
+AI 기능을 포함해 웹앱을 실행하려면 다음 명령을 사용합니다.
+
+```bash
+uv run --no-project --managed-python --python 3.12 --with-requirements requirements.txt --with-requirements requirements-ai.txt python -B -m streamlit run app.py
+```
+
+검토자 계정으로 케이스를 열고 **관심 영역(ROI) 분석 → 분석 열기**를 켭니다. 현재 CT에서 영역을 드래그하거나 좌표 슬라이더로 선택한 뒤 **AI 윤곽 추정**을 누르면, SEG가 없는 단면에서도 모델이 추정한 윤곽을 주황색으로 확인할 수 있습니다.
+
+**AI 추정 단면적**은 모델이 마스크에 포함한 픽셀 수에 DICOM의 행·열 픽셀 간격(mm)을 각각 곱한 뒤 100으로 나눈 값(cm²)입니다. 픽셀 간격이 없는 PNG에서는 픽셀 수로 표시합니다. 드래그한 사각형 전체의 크기는 기존 **ROI 면적**에서 확인합니다.
+
+현재 CT 단면과 정렬된 종양 SEG가 있으면 **기존 SEG와 비교**가 켜집니다. 주황색은 AI 윤곽, 민트색은 참고 SEG 윤곽, 보라색은 두 윤곽선이 겹치는 픽셀입니다. 사각형이 참고 SEG 영역 한 곳에 닿으면 그 영역 전체와 AI 마스크를 비교해 면적 차이(AI − SEG)와 Dice를 표시합니다. Dice는 두 마스크의 겹친 픽셀 수를 두 배 한 뒤 두 마스크의 픽셀 수 합으로 나눈 값입니다.
+
 ## 테스트
 
 아래 명령으로 전체 테스트를 실행합니다. ROI 통계, DICOM 픽셀 간격을 적용한 ROI 면적, 첨부한 PNG의 측정값 처리는 [tests/test_roi_analysis.py](tests/test_roi_analysis.py)에서 확인할 수 있습니다.
@@ -148,3 +172,28 @@ sudo bash deploy/install_auto_deploy.sh
 | 다음 확인 시각 | `systemctl list-timers project-a-deploy` |
 
 서버 폴더에 커밋하지 않은 수정이 있거나 `main`이 아닌 브랜치면 배포를 건너뛰고 기록에 이유를 남깁니다. `.streamlit/secrets.toml`은 저장소에 없으므로 새 키가 필요하면 서버에서 직접 추가합니다.
+
+### JCloud에서 LiteMedSAM 켜기
+
+JCloud의 `project-a` 서비스는 `/home/ubuntu/venv-project-a/bin/python`으로 실행됩니다. 서버에서 `systemctl show project-a --property=ExecStart`로 실행 경로를 확인할 수 있습니다.
+
+자동 배포는 `requirements.txt`의 변경을 처리합니다. 머지 후 서버의 저장소 폴더에서 앱 실행 계정으로 아래 명령을 실행해 같은 가상환경에 LiteMedSAM과 CPU용 PyTorch를 설치합니다. `requirements-ai.txt`가 바뀔 때도 이 명령을 다시 실행합니다.
+
+```bash
+uv pip install --python /home/ubuntu/venv-project-a/bin/python --torch-backend cpu -r requirements-ai.txt
+```
+
+위 **LiteMedSAM 로딩 확인**에 링크한 공식 가중치를 서버 저장소의 `models/lite_medsam.pth`에 저장합니다. 앱과 같은 Python으로 모델 로딩을 확인합니다.
+
+```bash
+/home/ubuntu/venv-project-a/bin/python -B ai_segmentation.py
+```
+
+가중치를 다른 위치에 저장했다면 로딩 확인 명령 앞에 `LITEMEDSAM_CHECKPOINT=/실제/경로/lite_medsam.pth`를 붙여 실행합니다. 앱도 같은 파일을 열 수 있도록 `sudo systemctl edit project-a`에 다음과 같이 경로를 지정합니다.
+
+```ini
+[Service]
+Environment="LITEMEDSAM_CHECKPOINT=/srv/project-a/models/lite_medsam.pth"
+```
+
+`sudo systemctl restart project-a` 후 배포 주소에서 검토자로 로그인해 **뷰어 열기 → 관심 영역(ROI) 분석 → 분석 열기 → 영역 드래그 → AI 윤곽 추정**을 확인합니다. 모델은 첫 추론 때 메모리에 올라가고 같은 프로세스에서 재사용됩니다. 같은 경로의 가중치를 교체하면 서비스를 재시작합니다. 파일이 없으면 AI 버튼을 눌렀을 때 안내가 표시되며 CT 조회와 ROI 분석은 계속 사용할 수 있습니다.

@@ -1762,6 +1762,23 @@ html {
   margin: 0 auto;
 }
 
+.st-key-tile_ai_contour [data-testid="stFullScreenFrame"]:not(:has(button[aria-label="Close fullscreen"])) > div {
+  max-width: 280px;
+  margin: 0 auto;
+}
+
+.st-key-tile_ai_contour [data-testid="stImageCaption"] [data-testid="stCaptionContainer"] {
+  color: var(--stage-ink);
+  font-size: 12px;
+}
+
+.st-key-card_roi [data-testid="stBaseButton-primary"]:disabled {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+  color: var(--ink-2) !important;
+  box-shadow: none !important;
+}
+
 .tile-caption {
   display: flex;
   justify-content: space-between;
@@ -1783,6 +1800,38 @@ html {
   border-radius: 999px;
   padding: 1px 8px;
   font-weight: 600;
+}
+
+.cc-regions {
+  list-style: none;
+  margin: 0;
+  padding: 0 4px;
+}
+
+.cc-regions li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--stage-line);
+  color: var(--region-color);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-region-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cc-region-name i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: currentColor;
 }
 
 .tile-pill {
