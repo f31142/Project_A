@@ -26,18 +26,29 @@ def _enlarge(image):
 
 
 def render_controls(case_id, tumor_mask, lang):
+    # 위젯이 숨겨져도 케이스별 설정을 유지하되, 위젯 키에 값을 직접
+    # 다시 대입하지 않습니다. 기본값과 Session State의 중복 지정 경고를 방지합니다.
+    settings_key = f"b_canny_settings_{case_id}"
+    settings = st.session_state.get(settings_key, {})
     low, high = st.slider(
-        t("canny_thresh", lang), 0, 255, (50, 150),
+        t("canny_thresh", lang), 0, 255, settings.get("threshold", (50, 150)),
         key=f"b_canny_threshold_{case_id}",
     )
     show_canny = st.toggle(
-        t("canny_show_edges", lang), value=True, key=f"b_canny_edges_{case_id}",
+        t("canny_show_edges", lang), value=settings.get("show_canny", True),
+        key=f"b_canny_edges_{case_id}",
     )
     has_seg = tumor_mask is not None and bool(np.any(tumor_mask))
-    show_seg = st.toggle(
-        t("canny_show_seg", lang), value=True, key=f"b_canny_seg_{case_id}",
-        disabled=not has_seg,
-    ) and has_seg
+    seg_requested = st.toggle(
+        t("canny_show_seg", lang), value=settings.get("seg_requested", True),
+        key=f"b_canny_seg_{case_id}", disabled=not has_seg,
+    )
+    # SEG가 없는 단면에서도 사용자가 선택한 표시 설정 자체는 보존합니다.
+    st.session_state[settings_key] = {
+        "threshold": (low, high),
+        "show_canny": show_canny,
+        "seg_requested": seg_requested,
+    }
     st.caption(t("canny_legend", lang))
     if not has_seg:
         st.caption(t("canny_seg_unavailable", lang))
@@ -45,7 +56,7 @@ def render_controls(case_id, tumor_mask, lang):
         "low_threshold": low,
         "high_threshold": high,
         "show_canny": show_canny,
-        "show_seg": show_seg,
+        "show_seg": seg_requested and has_seg,
     }
 
 

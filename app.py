@@ -132,7 +132,6 @@ PERSISTENT_KEY_PREFIXES = (
     "compare_processing_",
     "processing_method_",
     "brightness_",
-    "b_canny_",
     "show_roi_",
     "roi_mode_",
 )

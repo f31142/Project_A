@@ -213,3 +213,41 @@ def test_drag_selection_updates_comparison_in_the_same_rerun(viewer, monkeypatch
 
     app.radio(key="processing_method_algorithm_C1").set_value("CLAHE 대비 보정").run()
     assert not app.exception and not app.button(key="d_processing_save_C1").disabled
+
+
+def test_canny_settings_reopen_without_duplicate_widget_warning(viewer, monkeypatch):
+    # Streamlit normally reports the duplication warning once per process.
+    # Reset the reporting flag so each rerun can be checked independently.
+    from streamlit.elements.lib import policies
+
+    app, _, _, _ = viewer
+
+    def checked(widget_app):
+        assert not widget_app.exception
+        assert not [
+            warning.value for warning in widget_app.warning
+            if "was created with a default value" in warning.value
+            and "b_canny_" in warning.value
+        ]
+
+    def rerun(action):
+        monkeypatch.setattr(policies, "_shown_default_value_warning", False)
+        checked(action())
+
+    rerun(app.run)
+    assert app.slider(key="b_canny_threshold_C1").value == (50, 150)
+    rerun(lambda: app.slider(key="b_canny_threshold_C1").set_value((35, 120)).run())
+    rerun(lambda: app.toggle(key="b_canny_edges_C1").set_value(False).run())
+    rerun(lambda: app.toggle(key="b_canny_seg_C1").set_value(False).run())
+
+    # Leaving Canny hides the widgets; returning must preserve all three preferences.
+    rerun(lambda: app.radio(key="processing_method_algorithm_C1").set_value("CLAHE 대비 보정").run())
+    rerun(lambda: app.radio(key="processing_method_algorithm_C1").set_value("Canny 경계 검출").run())
+    assert app.slider(key="b_canny_threshold_C1").value == (35, 120)
+    assert not app.toggle(key="b_canny_edges_C1").value
+    assert not app.toggle(key="b_canny_seg_C1").value
+    rerun(lambda: app.toggle(key="compare_processing_C1").set_value(False).run())
+    rerun(lambda: app.toggle(key="compare_processing_C1").set_value(True).run())
+    assert app.slider(key="b_canny_threshold_C1").value == (35, 120)
+    assert not app.toggle(key="b_canny_edges_C1").value
+    assert not app.toggle(key="b_canny_seg_C1").value
