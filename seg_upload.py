@@ -16,10 +16,11 @@ def validate_seg_upload(file):
 
 def inspect_ct_and_seg(folder):
     """Use the same CT and tumor-mask validators as the viewer."""
-    from dicom_ct import load_ct_series
+    from dicom_ct import load_ct_series, validate_ct_pixels
     from dicom_seg import load_tumor_masks
 
     slices = load_ct_series(folder)
+    validate_ct_pixels(slices)
     load_tumor_masks(folder / SEG_RELATIVE_PATH, slices)
     return slices[0].series_instance_uid, len(slices)
 

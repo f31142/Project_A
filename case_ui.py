@@ -45,7 +45,7 @@ from case_store import (
 )
 from case_validation import DICOM_EXTENSIONS, validate_registration
 from seg_upload import resolve_seg_path, validate_seg_upload
-from dicom_ct import load_ct_series  # B 담당: CT 시리즈 읽기·검사
+from dicom_ct import load_ct_series, validate_ct_pixels  # B 담당: CT 시리즈 읽기·검사
 from i18n import LANG_KO, label_case_name, label_exam, label_status, t
 
 APP_DIR = Path(__file__).resolve().parent
@@ -114,6 +114,7 @@ def inspect_ct_series(folder):
     성공하면 뷰어가 같은 시리즈를 다시 찾을 수 있게 (series_uid, 실제 단면 수)를 돌려줍니다.
     """
     slices = load_ct_series(folder)
+    validate_ct_pixels(slices)
     return slices[0].series_instance_uid, len(slices)
 
 

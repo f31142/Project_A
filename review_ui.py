@@ -9,6 +9,7 @@ from i18n import LANG_KO, t
 from permissions import REVIEW, VIEW, can
 from review_store import ReviewStoreError, make_review_repository, measurement_slice
 from user_display import EmailDirectory
+from workflow_store import IN_PROGRESS
 
 
 @st.cache_resource(show_spinner=False)
@@ -18,9 +19,10 @@ def _repository():
 
 def render_review_notes(user, case_id, slice_number, slice_key, total_slices,
                         heading_html, render_measurement, dicom_slices,
-                        uploaded_slices, case_images, mock_dir, lang):
+                        uploaded_slices, case_images, mock_dir, lang, *, review_status):
     """메모 카드 렌더링, 저장 및 최신 기록 조회. 반환 목록은 오래된 순."""
     ko = lang == LANG_KO
+    can_write = can(user, REVIEW) and review_status == IN_PROGRESS
     def local(korean, english):
         return korean if ko else english
 
@@ -68,12 +70,12 @@ def render_review_notes(user, case_id, slice_number, slice_key, total_slices,
             st.html('<div class="memo-head">'
                     f'<span class="caption">{escape(t("memo_content_label", lang))}</span>'
                     f'<span class="slice-tag">{escape(t("memo_slice_tag", lang, slice_number=target))}</span></div>')
-            if selected is not None and can(user, REVIEW):
+            if selected is not None and can_write:
                 st.caption(local(f'선택한 {target}번 단면의 측정값을 함께 저장합니다.', f'The selected measurement from slice #{target} will be saved.'))
                 if st.button(local('측정값 선택 해제', 'Clear selected measurement'), key=f'd_clear_measurement_{case_id}'):
                     st.session_state.get('review_measurements', {}).pop(case_id, None)
                     st.rerun()
-            if can(user, REVIEW):
+            if can_write:
                 with st.form(f'review_note_{case_id}', clear_on_submit=False, border=False):
                     note = st.text_area(t('memo_content_label', lang), key=draft_key,
                                         placeholder=t('memo_placeholder', lang), height=104,
@@ -92,6 +94,9 @@ def render_review_notes(user, case_id, slice_number, slice_key, total_slices,
                             else:
                                 st.session_state[clear_key] = True
                                 st.rerun()
+            elif can(user, REVIEW):
+                st.caption(local('검토 중인 상태에서만 메모를 작성할 수 있습니다. 기존 기록은 조회할 수 있습니다.',
+                                 'Notes can be written only during review. Existing notes remain available.'))
             else:
                 st.caption(local('등록자는 검토 기록을 조회할 수 있습니다.', 'Registrars can read review records.'))
 

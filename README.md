@@ -115,7 +115,7 @@ Canny는 8비트 CT 표시 영상에서 전체 단면의 경계를 계산한 뒤
 
 1. `case_validation.py`에서 케이스 ID 형식(영문 대문자·숫자·`_`·`-`)과 중복 여부, 파일 선택 여부, 확장자와 빈 파일을 검사합니다. 등록 화면은 배정할 검토자가 활성 상태인지 확인합니다.
 2. 원본 저장: 임시 폴더에 모두 쓴 뒤 최종 폴더로 옮깁니다
-3. 시리즈 검사: B의 `dicom_ct.load_ct_series`로 저장 폴더를 읽어 한 CT 시리즈인지 확인합니다. SEG를 첨부하면 참조 시리즈와 단면도 대조합니다. 실패하면 이번 업로드 폴더를 지우고 검사 실패 이유를 보여 줍니다
+3. `dicom_ct.load_ct_series`로 단면들이 한 CT 시리즈와 같은 환자 좌표계에 속하는지 확인하고, `validate_ct_pixels`로 모든 단면의 픽셀 데이터를 디코딩해 검사합니다. CT와 SEG를 함께 등록하면 이 검사에 더해 SEG가 참조하는 시리즈와 단면을 대조합니다. 실패하면 이번 업로드 폴더를 지우고 검사 실패 이유를 보여 줍니다.
 4. Firestore 문서 생성: `create()`라서 같은 ID가 이미 있으면 실패하고, 기존 문서는 덮어쓰지 않습니다
    - 중복·권한 거절처럼 **확정 실패**면 이번 업로드 폴더를 지웁니다
    - 타임아웃처럼 **결과를 알 수 없으면** 늦게 저장될 수 있어 파일을 보존하고 안내합니다
@@ -176,13 +176,11 @@ uv run --no-project --managed-python --python 3.12 --with-requirements requireme
 
 기본 테스트는 Firebase 계정 없이 실행할 수 있습니다. ROI 통계, DICOM 픽셀 간격을 적용한 ROI 면적, 첨부한 PNG의 측정값 처리는 [tests/test_roi_analysis.py](tests/test_roi_analysis.py)에서 확인할 수 있습니다.
 
-[tests/test_seg_upload.py](tests/test_seg_upload.py)의 DICOM 통합 테스트 두 건은 합성 `HCC_001` 자료를 사용합니다. 새로 받은 저장소에서는 다음 명령으로 자료가 필요한 두 건을 제외하고 실행합니다. PyTorch가 필요한 AI 테스트는 기본 환경에서 건너뜁니다.
+[CT·SEG 등록 통합 테스트](tests/test_seg_upload.py)는 실행 중 작은 합성 DICOM 파일을 임시 폴더에 생성해 업로드와 정합 검사를 확인합니다. 새로 받은 저장소에서 바로 실행할 수 있습니다. PyTorch가 필요한 AI 테스트는 기본 환경에서 건너뜁니다.
 
 ```bash
 uv run --no-project --managed-python --python 3.12 --with-requirements requirements-dev.txt \
-  python -B -m pytest -q \
-  --deselect=tests/test_seg_upload.py::test_real_dicom_registration_and_analysis \
-  --deselect=tests/test_seg_upload.py::test_real_dicom_wrong_reference_rejected
+  python -B -m pytest -q
 ```
 
 ### LiteMedSAM 추론 테스트
@@ -195,17 +193,9 @@ uv run --no-project --managed-python --python 3.12 \
   python -B -m pytest -q tests/test_ai_segmentation.py tests/test_ai_segmentation_ui.py
 ```
 
-### 합성 DICOM 자료와 AI를 포함한 전체 테스트
+### AI를 포함한 전체 테스트
 
-테스트에 사용할 합성 `HCC_001` CT 48장과 참조 SEG를 아래 위치에 준비합니다. 자료가 필요하면 [합성 CT·SEG를 추가한 커밋](https://github.com/f31142/Project_A/tree/289fcd43bc6eb7109732f432111d33a879b70a01/assets/synthetic_ct/HCC_001)의 폴더를 임시 테스트 복사본에 넣어 검증할 수 있습니다.
-
-```text
-assets/synthetic_ct/HCC_001/
-├── ct/       # 합성 CT 48장 (.dcm)
-└── seg.dcm   # 같은 시리즈의 참조 SEG
-```
-
-위 합성 자료와 LiteMedSAM 가중치가 모두 준비되어 있으면 다음 명령으로 전체 테스트를 실행합니다. 자료 없이 실행하면 두 DICOM 통합 테스트에서 파일을 열 수 없다는 오류가 발생합니다.
+LiteMedSAM 가중치를 준비한 뒤 다음 명령으로 전체 테스트를 실행합니다. CT·SEG 통합 테스트 자료는 실행 중 생성됩니다.
 
 ```bash
 uv run --no-project --managed-python --python 3.12 \
@@ -264,4 +254,4 @@ Environment="LITEMEDSAM_CHECKPOINT=/srv/project-a/models/lite_medsam.pth"
 1. 서버 저장소에서 `git rev-parse HEAD`로 표시된 SHA를 제출 기준 커밋과 대조합니다.
 2. 배포 주소에서 등록자로 로그인해 [시연 케이스](#3-시연-케이스-등록)를 등록하고 검토자를 배정합니다. 이미 등록된 시연 케이스가 있으면 배정 상태를 확인합니다.
 3. 검토자로 다시 로그인해 케이스를 열고 검토를 시작합니다. 원본과 처리 결과를 비교하고 ROI를 선택해 AI 윤곽 추정과 기존 SEG 비교를 확인합니다.
-4. 처리 결과, 메모, 요약 리포트를 저장한 뒤 검토를 완료합니다. 다시 로그인해 케이스와 저장된 처리 결과·검토 기록을 조회합니다.
+4. **검토 중** 상태에서 처리 결과, 메모, 요약 리포트를 저장한 뒤 검토를 완료합니다. 다시 로그인해 케이스와 저장된 처리 결과·검토 기록을 조회합니다.
