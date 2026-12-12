@@ -99,7 +99,7 @@ Canny는 8비트 CT 표시 영상에서 전체 단면의 경계를 계산한 뒤
 
 1. 입력 검사 (`case_validation.py`): 케이스 ID 형식(영문 대문자·숫자·`_`·`-`)·중복, 파일 선택 여부, `.dcm` 확장자, 빈 파일
 2. 원본 저장: 임시 폴더에 모두 쓴 뒤 최종 폴더로 옮깁니다
-3. 시리즈 검사: B의 `dicom_ct.load_ct_series`로 저장 폴더를 읽어 한 CT 시리즈인지 확인합니다. 실패하면 이번 업로드 폴더를 지우고 B의 안내 문구를 보여 줍니다
+3. 시리즈 검사: B의 `dicom_ct.load_ct_series`로 한 CT 시리즈와 일관된 환자 좌표계인지 확인하고, `validate_ct_pixels`로 모든 단면의 실제 픽셀 데이터를 디코딩해 검사합니다. CT와 SEG를 함께 등록할 때도 같은 검사를 적용합니다. 실패하면 이번 업로드 폴더를 지우고 B의 안내 문구를 보여 줍니다.
 4. Firestore 문서 생성: `create()`라서 같은 ID가 이미 있으면 실패하고, 기존 문서는 덮어쓰지 않습니다
    - 중복·권한 거절처럼 **확정 실패**면 이번 업로드 폴더를 지웁니다
    - 타임아웃처럼 **결과를 알 수 없으면** 늦게 저장될 수 있어 파일을 보존하고 안내합니다
@@ -157,6 +157,8 @@ uv run --no-project --managed-python --python 3.12 --with-requirements requireme
 ## 테스트
 
 아래 명령으로 전체 테스트를 실행합니다. ROI 통계, DICOM 픽셀 간격을 적용한 ROI 면적, 첨부한 PNG의 측정값 처리는 [tests/test_roi_analysis.py](tests/test_roi_analysis.py)에서 확인할 수 있습니다.
+
+CT·SEG 등록 통합 테스트는 실행 중 작은 합성 DICOM 파일을 생성하므로, 삭제된 예전 시연 데이터 폴더를 복사하거나 실제 환자 영상 파일을 저장소에 넣을 필요가 없습니다.
 
 ```bash
 uv run --no-project --managed-python --python 3.12 --with-requirements requirements.txt --with pytest python -B -m pytest -q

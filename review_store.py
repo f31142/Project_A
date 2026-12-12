@@ -3,7 +3,7 @@ from copy import deepcopy
 from uuid import uuid4
 
 from permissions import REVIEW, VIEW, can
-from workflow_store import WorkflowRepository, WorkflowError
+from workflow_store import IN_PROGRESS, WorkflowRepository, WorkflowError
 
 
 class ReviewStoreError(Exception):
@@ -60,7 +60,9 @@ class ReviewRepository:
         data['created_at'] = self.server_timestamp
         note_id = uuid4().hex
         def operation(transaction):
-            self.workflow.require_case(user, case_id, REVIEW, transaction)
+            _, case, _ = self.workflow.require_case(user, case_id, REVIEW, transaction)
+            if case.get('review_status') != IN_PROGRESS:
+                raise WorkflowError('Notes can be saved only during review.')
             transaction.create(self._collection(case_id).document(note_id), data)
         try:
             self.workflow.transaction(operation)

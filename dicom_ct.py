@@ -46,6 +46,7 @@ def load_ct_series(
         raise DicomReadError("CT 폴더에 .dcm 파일이 없어요.")
 
     series_uid = expected_series_uid
+    reference_frame_uid = None
     reference_orientation = None
     reference_shape = None
     normal = None
@@ -80,6 +81,10 @@ def load_ct_series(
             series_uid = current_series_uid
         if current_series_uid != series_uid:
             raise DicomReadError(f"{path.name}은 선택한 CT 시리즈에 속하지 않아요.")
+        if reference_frame_uid is None:
+            reference_frame_uid = frame_of_reference_uid
+        elif frame_of_reference_uid != reference_frame_uid:
+            raise DicomReadError(f"{path.name}의 환자 좌표계 UID가 다른 CT 단면과 달라요.")
         if sop_instance_uid in seen_uids:
             raise DicomReadError(f"{path.name}과 UID가 같은 단면이 두 개 이상 있어요.")
         if (
@@ -152,6 +157,16 @@ def read_ct_hu(path: Path, *, require_hu: bool = False):
         if not np.isfinite(hu).all():
             raise DicomReadError("CT의 HU 값에 유효하지 않은 수치가 있어요.")
     return hu, photometric
+
+
+def validate_ct_pixels(slices: tuple[CTSlice, ...]) -> None:
+    """등록 시 모든 단면을 실제로 디코딩합니다. 반복되는 뷰어 탐색에서는 호출하지 않습니다."""
+    for item in slices:
+        hu, _ = read_ct_hu(item.path)
+        if hu.shape != item.shape or not np.isfinite(hu).all():
+            raise DicomReadError(
+                f"{item.path.name}의 CT 픽셀 크기 또는 픽셀 값이 올바르지 않아요."
+            )
 
 
 def ct_hu_display_image(hu: np.ndarray, photometric: str) -> Image.Image:

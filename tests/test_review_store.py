@@ -5,7 +5,8 @@ import pytest
 
 from permissions import User
 from review_store import ReviewRepository, ReviewStoreError, build_note, measurement_slice
-from workflow_store import WorkflowError
+from workflow_store import DONE, IN_PROGRESS, WAITING, WorkflowError, WorkflowRepository
+from test_workflow_store import A, R, DB, run
 
 REVIEWER = User('r1', 'r@example.com', 'reviewer')
 REGISTRAR = User('r2', 'a@example.com', 'registrar')
@@ -68,6 +69,7 @@ def test_save_path_and_server_timestamp():
     workflow = Mock()
     tx = Mock()
     workflow.transaction.side_effect = lambda operation: operation(tx)
+    workflow.require_case.return_value = (Mock(), {'review_status': IN_PROGRESS}, True)
     repo = ReviewRepository(db, stamp, workflow)
     note_id = repo.save_note(REVIEWER, CASE, 42, 'note', measurement())
     db.collection.assert_called_once_with('cases')
@@ -80,6 +82,36 @@ def test_save_path_and_server_timestamp():
     assert ref is collection.return_value.document.return_value
     assert data['created_at'] is stamp
     assert data['slice_number'] == 27
+
+
+@pytest.mark.parametrize('status', [WAITING, DONE, None])
+def test_note_write_requires_in_progress(status):
+    db = DB()
+    db.docs[('cases', 'C1')].update(assignee_uid=R.uid, review_status=status)
+    workflow = WorkflowRepository(db, 'server-time', run)
+    repo = ReviewRepository(db, 'server-time', workflow)
+    with pytest.raises(ReviewStoreError, match='only during review'):
+        repo.save_note(R, 'C1', 1, 'note')
+    assert repo.list_notes(R, 'C1') == []
+
+
+def test_completed_notes_stay_readable_and_reopen_allows_new_note():
+    from report_store import ReportRepository
+
+    db = DB()
+    workflow = WorkflowRepository(db, 'server-time', run)
+    repo = ReviewRepository(db, 'server-time', workflow)
+    workflow.assign(A, 'C1', R.uid)
+    workflow.transition(R, 'C1', IN_PROGRESS)
+    repo.save_note(R, 'C1', 1, 'first review')
+    ReportRepository(workflow).save_report(R, 'C1', 'summary', {}, None, 1)
+    workflow.transition(R, 'C1', DONE)
+    with pytest.raises(ReviewStoreError, match='only during review'):
+        repo.save_note(R, 'C1', 1, 'blocked')
+    assert [n['text'] for n in repo.list_notes(R, 'C1')] == ['first review']
+    workflow.reopen(R, 'C1')
+    repo.save_note(R, 'C1', 1, 'second review')
+    assert [n['text'] for n in repo.list_notes(R, 'C1')] == ['first review', 'second review']
 
 
 def test_read_both_roles_and_preserve_document_id():

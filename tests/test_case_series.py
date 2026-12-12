@@ -4,6 +4,7 @@ from io import BytesIO
 
 import numpy as np
 import pytest
+from pydicom import dcmread
 from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
 
@@ -104,6 +105,44 @@ def test_non_ct_file_is_rejected_with_reader_message(stores):
     assert "DICOM 정보가 없거나" in str(caught.value)  # B가 만든 안내 문구를 그대로 보여 줍니다.
     assert repo.get("HCC_027") is None
     assert uploaded_folders(storage, "HCC_027") == []
+
+
+@pytest.mark.parametrize("damage", ["missing", "truncated"])
+def test_damaged_ct_pixels_cancel_registration(stores, damage):
+    repo, storage = stores
+    files = series(generate_uid(), [0, 2.5])
+    ds = dcmread(BytesIO(files[1].getvalue()))
+    if damage == "missing":
+        del ds.PixelData
+    else:
+        ds.PixelData = b"\x00\x00"
+    buffer = BytesIO()
+    ds.save_as(buffer, enforce_file_format=True)
+    files[1] = Upload("damaged.dcm", buffer.getvalue())
+
+    with pytest.raises(CaseStoreError, match="CT 픽셀 데이터를 읽을 수 없어요"):
+        register_case(repo, storage, "HCC_030", "CT", files, inspect_series=inspect_ct_series)
+    assert repo.get("HCC_030") is None
+    assert uploaded_folders(storage, "HCC_030") == []
+
+
+@pytest.mark.parametrize("missing_uid", [False, True])
+def test_mixed_patient_coordinate_frames_cancel_registration(stores, missing_uid):
+    repo, storage = stores
+    files = series(generate_uid(), [0, 2.5])
+    ds = dcmread(BytesIO(files[1].getvalue()))
+    if missing_uid:
+        del ds.FrameOfReferenceUID
+    else:
+        ds.FrameOfReferenceUID = generate_uid()
+    buffer = BytesIO()
+    ds.save_as(buffer, enforce_file_format=True)
+    files[1] = Upload("different_frame.dcm", buffer.getvalue())
+
+    with pytest.raises(CaseStoreError, match="환자 좌표계 UID"):
+        register_case(repo, storage, "HCC_031", "CT", files, inspect_series=inspect_ct_series)
+    assert repo.get("HCC_031") is None
+    assert uploaded_folders(storage, "HCC_031") == []
 
 
 def test_unexpected_inspector_error_also_cancels(stores):

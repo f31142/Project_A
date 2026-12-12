@@ -1683,6 +1683,7 @@ def render_viewer(viewer_id):
         current_user, viewer_id, slice_number, slice_key, total_slices,
         section_heading("05", t("sec_05_title", lang), t("sec_05_desc", lang), "section-memo"),
         render_measurement_values, dicom_slices, uploaded_slices, case_images, MOCK_CT_DIR, lang,
+        review_status=viewer_status,
     )
 
     report_ui.render_report(

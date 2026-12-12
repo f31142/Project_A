@@ -1,4 +1,4 @@
-from pathlib import Path
+from io import BytesIO
 
 import pytest
 
@@ -117,15 +117,51 @@ def test_legacy_test_seg_path(stores):
     assert resolve_seg_path(storage, "cases/TEST_D_001/a", "assets/test_seg/TEST_D_001.dcm", storage.root) == storage.root / "assets/test_seg/TEST_D_001.dcm"
 
 
-def test_real_dicom_registration_and_analysis(tmp_path):
+@pytest.fixture
+def generated_dicom_files(tmp_path):
+    """별도 자료 없이 CT 3장과 이에 대응하는 실제 BINARY SEG 파일을 만듭니다."""
     pytest.importorskip("pydicom")
+    import numpy as np
+    from pydicom import dcmread
+    from pydicom.uid import generate_uid
+    from dicom_ct import load_ct_series
+    from test_case_series import ct_bytes
+    from test_dicom_seg import DicomSegTests
+
+    directory = tmp_path / "source_ct"
+    directory.mkdir()
+    uid = generate_uid()
+    for index, position in enumerate((0.0, 2.5, 5.0), 1):
+        ds = dcmread(BytesIO(ct_bytes(position, uid)))
+        ds.Rows = ds.Columns = 8
+        ds.PixelSpacing = [1.0, 2.0]
+        ds.PixelData = np.zeros((8, 8), dtype="<i2").tobytes()
+        ds.save_as(directory / f"{index}.dcm", enforce_file_format=True)
+
+    slices = load_ct_series(directory)
+    generator = DicomSegTests()
+    generator.path = tmp_path / "source_seg.dcm"
+    generator.slices = slices
+    generator.shape = (8, 8)
+    generator.series_uid = uid
+    generator.grid_uid = slices[0].frame_of_reference_uid
+    first = np.zeros(generator.shape, dtype=bool)
+    last = first.copy()
+    first.flat[:32] = True
+    last.flat[:24] = True
+    seg = generator.make_seg([(7, slices[2], last), (7, slices[0], first)])
+    output = BytesIO()
+    seg.save_as(output, enforce_file_format=True)
+    ct = [Upload(p.name, p.read_bytes()) for p in sorted(directory.glob("*.dcm"))]
+    return ct, Upload("seg.dcm", output.getvalue())
+
+
+def test_generated_dicom_registration_and_analysis(tmp_path, generated_dicom_files):
     from ct_analysis import build_analysis_slices, measure_tumor
     from dicom_ct import load_ct_series
     from dicom_seg import load_tumor_masks
 
-    demo = Path(__file__).resolve().parents[1] / "assets/synthetic_ct/HCC_001"
-    ct = [Upload(p.name, p.read_bytes()) for p in sorted((demo / "ct").glob("*.dcm"))]
-    seg = Upload("seg.dcm", (demo / "seg.dcm").read_bytes())
+    ct, seg = generated_dicom_files
     repo, storage = InMemoryCaseRepository(), LocalFileStorage(tmp_path)
     saved = register_case(repo, storage, "TEST_D_001", "CT", ct, seg_file=seg)
     record = case_record("TEST_D_001", repo.get("TEST_D_001"))
@@ -133,19 +169,17 @@ def test_real_dicom_registration_and_analysis(tmp_path):
     slices = load_ct_series(storage.path_for(saved["image_ref"]), expected_series_uid=saved["series_uid"])
     masks = load_tumor_masks(path, slices)
     measurement = measure_tumor(build_analysis_slices(slices, masks))
-    assert len(slices) == 48
-    assert measurement.volume_ml == pytest.approx(41.8932, abs=0.0001)
+    assert len(slices) == 3
+    assert measurement.areas_mm2 == {1: 64.0, 3: 48.0}
+    assert measurement.volume_ml == pytest.approx(0.28)
 
 
-def test_real_dicom_wrong_reference_rejected(tmp_path):
-    pytest.importorskip("pydicom")
-    from io import BytesIO
+def test_generated_dicom_wrong_reference_rejected(tmp_path, generated_dicom_files):
     from pydicom import dcmread
     from pydicom.uid import generate_uid
 
-    demo = Path(__file__).resolve().parents[1] / "assets/synthetic_ct/HCC_001"
-    ct = [Upload(p.name, p.read_bytes()) for p in sorted((demo / "ct").glob("*.dcm"))]
-    ds = dcmread(demo / "seg.dcm")
+    ct, seg = generated_dicom_files
+    ds = dcmread(BytesIO(seg.getvalue()))
     for series in ds.ReferencedSeriesSequence:
         series.SeriesInstanceUID = generate_uid()
     out = BytesIO()
@@ -153,5 +187,30 @@ def test_real_dicom_wrong_reference_rejected(tmp_path):
     repo, storage = InMemoryCaseRepository(), LocalFileStorage(tmp_path)
     with pytest.raises(CaseStoreError, match="등록을 취소"):
         register_case(repo, storage, "TEST_D_001", "CT", ct, seg_file=Upload("seg.dcm", out.getvalue()))
+    assert repo.get("TEST_D_001") is None
+    assert not list((storage.root / "cases/TEST_D_001").iterdir())
+
+
+@pytest.mark.parametrize("damage", ["missing", "truncated", "different_frame"])
+def test_ct_damage_is_rejected_even_with_valid_seg(tmp_path, generated_dicom_files, damage):
+    from pydicom import dcmread
+    from pydicom.uid import generate_uid
+
+    ct, seg = generated_dicom_files
+    # 종양 마스크가 없는 가운데 단면까지 모두 검사해야 합니다.
+    ds = dcmread(BytesIO(ct[1].getvalue()))
+    if damage == "missing":
+        del ds.PixelData
+    elif damage == "truncated":
+        ds.PixelData = b"\x00\x00"
+    else:
+        ds.FrameOfReferenceUID = generate_uid()
+    out = BytesIO()
+    ds.save_as(out, enforce_file_format=True)
+    ct[1] = Upload("damaged.dcm", out.getvalue())
+    repo, storage = InMemoryCaseRepository(), LocalFileStorage(tmp_path / "uploads")
+    expected = "환자 좌표계 UID" if damage == "different_frame" else "CT 픽셀 데이터를 읽을 수 없어요"
+    with pytest.raises(CaseStoreError, match=expected):
+        register_case(repo, storage, "TEST_D_001", "CT", ct, seg_file=seg)
     assert repo.get("TEST_D_001") is None
     assert not list((storage.root / "cases/TEST_D_001").iterdir())
