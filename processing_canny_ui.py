@@ -12,6 +12,19 @@ from i18n import label_method, t
 from processing_canny import compare_canny_roi
 
 
+ENLARGE_TARGET = 1024  # 확대 표시할 때 긴 변의 목표 픽셀 수
+ENLARGE_MAX_SCALE = 8
+
+
+def _enlarge(image):
+    """경계선 픽셀이 흐려지지 않도록 최근접 보간으로 정수배 확대합니다."""
+    height, width = image.shape[:2]
+    scale = min(ENLARGE_MAX_SCALE, max(1, ENLARGE_TARGET // max(height, width)))
+    if scale == 1:
+        return image
+    return np.repeat(np.repeat(image, scale, axis=0), scale, axis=1)
+
+
 def render_controls(case_id, tumor_mask, lang):
     low, high = st.slider(
         t("canny_thresh", lang), 0, 255, (50, 150),
@@ -62,6 +75,10 @@ def render_comparison(original, original_bytes, bounds, tumor_mask, parameters, 
     # 가로로 좁은 ROI도 원래 비율로 표시하고, 지나치게 높아지지 않도록 합니다.
     height, width = original_image.shape[:2]
     display_width = max(1, round(512 * width / max(height, width)))
+    # 작은 ROI는 픽셀 자체가 작아 화면·전체화면에서 작게 보이므로 정수배로 키워 표시합니다.
+    # 저장하는 PNG(original_bytes, result)는 원래 해상도를 유지합니다.
+    original_view = _enlarge(original_image)
+    result_view = None if result is None else _enlarge(result)
     original_caption = t("tile_original", lang, slice_number=slice_number) + suffix
     result_caption = t(
         "tile_result", lang, method=label_method("Canny 경계 검출", lang),
@@ -71,13 +88,13 @@ def render_comparison(original, original_bytes, bounds, tumor_mask, parameters, 
 
     left, right = st.columns(2, gap="medium")
     with left.container(key="tile_original"):
-        st.image(original_image, width=display_width, output_format="PNG")
+        st.image(original_view, width=display_width, output_format="PNG")
         st.html(f'<div class="tile-caption"><span>{escape(original_caption)}</span></div>')
     with right.container(key="tile_result"):
         if result is None:
             st.html(f'<div class="tile-empty">{escape(notice)}</div>')
         else:
-            st.image(result, width=display_width, output_format="PNG")
+            st.image(result_view, width=display_width, output_format="PNG")
         st.html(
             f'<div class="tile-caption"><span>{escape(result_caption)}</span>'
             f'<span class="mono is-accent">{escape(badge)}</span></div>'
