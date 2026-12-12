@@ -455,6 +455,24 @@ STRINGS = {
     "clahe_tile": {LANG_KO: "가로·세로 타일 수", LANG_EN: "Tile Grid Size"},
     "bilateral_sigma": {LANG_KO: "HU 차이 허용 정도 (HU)", LANG_EN: "Intensity Sigma (HU)"},
     "canny_thresh": {LANG_KO: "경계 임계값", LANG_EN: "Edge Threshold"},
+    "canny_show_edges": {LANG_KO: "Canny 경계 (하늘색)", LANG_EN: "Canny edges (sky blue)"},
+    "canny_show_seg": {LANG_KO: "SEG 윤곽 (노란색)", LANG_EN: "SEG contour (yellow)"},
+    "canny_roi_prompt": {
+        LANG_KO: "아래 ROI 분석에서 이 단면의 관심 영역을 지정하면 나란히 비교할 수 있어요.",
+        LANG_EN: "Select a region in ROI Analysis below to compare this slice side by side.",
+    },
+    "canny_legend": {
+        LANG_KO: "두 선이 겹친 픽셀은 보라색이에요. Canny는 혈관이나 장기의 밝기 경계에도 반응해요.",
+        LANG_EN: "Overlapping contour pixels are purple. Canny also detects intensity boundaries of vessels and organs.",
+    },
+    "canny_seg_unavailable": {
+        LANG_KO: "이 단면에는 표시할 SEG 윤곽이 없어요.",
+        LANG_EN: "There is no SEG contour on this slice.",
+    },
+    "canny_invalid": {
+        LANG_KO: "CT, ROI 또는 SEG를 확인해 주세요. 경계를 표시할 수 없어요.",
+        LANG_EN: "Check the CT image, ROI, and SEG. Edges could not be displayed.",
+    },
     "cc_caption": {
         LANG_KO: "같은 색은 이 단면에서 서로 이어진 영역이에요. 대각선으로 닿은 픽셀도 포함해요.",
         LANG_EN: "Each color marks a connected region on this slice, including pixels that touch diagonally.",
