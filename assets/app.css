@@ -2104,3 +2104,30 @@ html {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+
+/* Saved processing settings: readable values without exposing raw JSON. */
+.processing-history-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+}
+.processing-history-setting {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 0.83rem;
+}
+.processing-history-setting span {
+  color: var(--ink-3);
+}
+.processing-history-setting strong {
+  color: var(--ink);
+  font-weight: 650;
+}

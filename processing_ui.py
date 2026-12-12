@@ -1,4 +1,6 @@
 """Save an actual result, then browse persisted processing snapshots."""
+from datetime import datetime, timedelta, timezone
+from html import escape
 from io import BytesIO
 
 from PIL import Image
@@ -60,6 +62,107 @@ def render_save(user, case, status, ct_slice, slice_number, method, parameters,
             st.success('영상처리 결과를 저장했습니다.' if ko else 'Processing result saved.')
 
 
+# Stored keys remain unchanged; these labels are presentation-only.
+_HISTORY_SETTINGS = (
+    ("factor", "밝기 배율", "Brightness factor", "factor"),
+    ("clip_limit", "대비 제한값", "Clip limit", ""),
+    ("tile_size", "타일 격자", "Tile grid", "grid"),
+    ("hu_based", "HU 기준 사용", "HU-based processing", "use"),
+    ("d", "필터 지름", "Filter diameter", "px"),
+    ("sigma_space_px", "공간 표준편차", "Spatial sigma", "px"),
+    ("sigma_hu", "HU 차이 허용 정도", "Intensity sigma", "HU"),
+    ("low_threshold", "낮은 임계값", "Low threshold", ""),
+    ("high_threshold", "높은 임계값", "High threshold", ""),
+    ("show_canny", "Canny 경계", "Canny edges", "visible"),
+    ("show_seg", "SEG 윤곽", "SEG contour", "visible"),
+    ("roi_x0", "ROI x 시작 (포함)", "ROI x start (inclusive)", "px"),
+    ("roi_x1", "ROI x 끝 (미포함)", "ROI x end (exclusive)", "px"),
+    ("roi_y0", "ROI y 시작 (포함)", "ROI y start (inclusive)", "px"),
+    ("roi_y1", "ROI y 끝 (미포함)", "ROI y end (exclusive)", "px"),
+    ("connectivity", "픽셀 연결 기준", "Pixel connectivity", "connectivity"),
+)
+
+
+def format_history_time(value):
+    """Show the same stored timestamp in Korean time without changing Firestore."""
+    if value is None or value == "":
+        return "—"
+    original = str(value)
+    try:
+        stamp = value if isinstance(value, datetime) else datetime.fromisoformat(original.replace("Z", "+00:00"))
+    except (ValueError, TypeError, OverflowError):
+        return original
+    if stamp.tzinfo is None:
+        return original  # Do not invent the timezone of a legacy value.
+    try:
+        return stamp.astimezone(timezone(timedelta(hours=9))).strftime("%Y-%m-%d %H:%M:%S KST")
+    except (ValueError, OverflowError):
+        return original
+
+
+def format_review_round(revision, lang):
+    if type(revision) is not int or revision < 0:
+        return "검토 차수 미상" if lang == "ko" else "Review round unavailable"
+    return f"{revision + 1}차 검토" if lang == "ko" else f"Review round {revision + 1}"
+
+
+def history_parameter_items(parameters, lang):
+    """Return readable labels/values for every stored parameter, with no mutation."""
+    if not isinstance(parameters, dict):
+        return []
+    ko = lang == "ko"
+
+    def number(value):
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value)
+
+    def display(value, kind):
+        if type(value) is bool:
+            if kind == "visible":
+                return ("표시" if value else "숨김") if ko else ("Shown" if value else "Hidden")
+            return ("사용" if value else "미사용") if ko else ("Yes" if value else "No")
+        n = number(value)
+        if kind == "factor":
+            return f"×{n}"
+        if kind == "grid":
+            return f"{n} × {n}"
+        if kind == "connectivity":
+            if value == 8:
+                return "8방향 (대각선 포함)" if ko else "8-neighbor (including diagonals)"
+            if value == 4:
+                return "4방향 (상하좌우)" if ko else "4-neighbor (orthogonal)"
+        return f"{n} {kind}" if kind in ("px", "HU") else n
+
+    rows = []
+    known = set()
+    for key, korean, english, kind in _HISTORY_SETTINGS:
+        if key in parameters:
+            rows.append((korean if ko else english, display(parameters[key], kind)))
+            known.add(key)
+    for key, value in parameters.items():
+        if key not in known:
+            rows.append((str(key), display(value, "")))
+    return rows
+
+
+def render_history_settings(parameters, lang):
+    rows = history_parameter_items(parameters, lang)
+    ko = lang == "ko"
+    label = "저장된 처리 설정" if ko else "Saved processing settings"
+    st.caption(label)
+    if not rows:
+        st.caption("저장된 설정값이 없습니다." if ko else "No saved parameters.")
+        return
+    items = "".join(
+        f'<div class="processing-history-setting"><span>{escape(name)}</span><strong>{escape(value)}</strong></div>'
+        for name, value in rows
+    )
+    st.html(
+        f'<div class="processing-history-settings" role="group" aria-label="{escape(label)}">{items}</div>'
+    )
+
+
 def render_history(user, case, lang):
     if case.get('source') != 'stored':
         return
@@ -80,18 +183,24 @@ def render_history(user, case, lang):
         def label(row):
             method = label_method(names.get(row.get('algorithm'), row.get('algorithm', '—')), lang)
             number = row.get('slice_number', '—')
-            return f"{method} · {number} {'번 단면' if ko else 'slice'} · {row.get('created_at', '')}"
+            slice_label = f"{number}번 단면" if ko else f"Slice {number}"
+            return f"{method} · {slice_label} · {format_history_time(row.get('created_at'))}"
         selected = st.selectbox('저장 기록' if ko else 'Saved record', list(by_id),
                                 format_func=lambda rid: label(by_id[rid]), key=f'd_processing_history_{case_id}')
         row = by_id[selected]
         author = EmailDirectory().label(row.get('author_uid'), lang, recorded_email=row.get('author_email'))
-        st.caption(f"{author} · {'검토 차수' if ko else 'Review revision'} {row.get('review_revision', 0)}")
-        st.json(row.get('parameters', {}), expanded=True)
+        st.caption(f"{author} · {format_review_round(row.get('review_revision', 0), lang)}")
+        render_history_settings(row.get('parameters', {}), lang)
         try:
             original, result = repo.images(user, case_id, selected)
         except Exception:
             st.warning('저장된 영상이 없거나 현재 서버에서 열 수 없습니다.' if ko else 'Saved images unavailable on this server.')
             return
-        left, right = st.columns(2)
-        left.image(original, caption='원본' if ko else 'Original', width='stretch')
-        right.image(result, caption='처리 결과' if ko else 'Processed', width='stretch')
+        number = row.get('slice_number', '—')
+        image_ref = f"{number}번 단면" if ko else f"Slice {number}"
+        if row.get('algorithm') == 'canny':
+            image_ref += " · ROI"
+        with st.container(key=f"d_processing_history_images_{case_id}"):
+            left, right = st.columns(2)
+            left.image(original, caption=f"{'원본' if ko else 'Original'} · {image_ref}", width=512)
+            right.image(result, caption=f"{'처리 결과' if ko else 'Processed'} · {image_ref}", width=512)
